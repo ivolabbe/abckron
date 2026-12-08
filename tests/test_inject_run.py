@@ -163,6 +163,19 @@ def test_resume_refuses_other_design_config_or_noise(field: tuple[Config, NoiseM
     assert t.meta["NOISESHA"] == noise.fingerprint() and t.meta["MEASSHA"] == cfg.measurement_sha256()
 
 
+def test_interrupted_R_run_resumes(field: tuple[Config, NoiseModel, Path], tmp_path: Path) -> None:
+    """An R design has target_snr = NaN in every row: resuming its run must still recognise the saved design."""
+    from abckron.inject.run import design_for
+    cfg, _, d = field
+    run_dir = tmp_path / "runs" / "inject" / "v01"
+    run_dir.mkdir(parents=True)
+    des = design_for("R", 6, 12, _valid(cfg), cfg)
+    assert np.isnan(np.asarray(des["target_snr"], float)).all()
+    des.write(run_dir / "design_R_s12.fits")                    # the state an interrupted run leaves behind
+    out = run_inject(cfg, d / "noise_model.json", "R", 6, 12, tmp_path / "runs", "test", chunk=4, resume=run_dir)
+    assert (out / "inject_R_s12.fits").exists()
+
+
 def test_stamp_detection_image_zeroes_nonfinite() -> None:
     """Q13: a NaN science pixel with a positive error gives 0 on the stamp's detection image, as for real sources."""
     sci = np.array([[1.0, np.nan], [2.0, 3.0]])

@@ -417,7 +417,9 @@ def run_inject(cfg: Config, noise_path: str | Path, kind: str, n: int, seed: int
         if dpath.exists():
             old = Table.read(dpath)
             old.convert_bytestring_to_unicode()
-            if not all(np.array_equal(np.asarray(old[c]), np.asarray(design[c])) for c in design.colnames):
+            # NaN = NaN: R designs carry target_snr = NaN in every row
+            if not all(np.array_equal(np.asarray(old[c]), np.asarray(design[c]),
+                                      equal_nan=np.asarray(design[c]).dtype.kind in "fc") for c in design.colnames):
                 raise ValueError(f"{dpath} differs from the design of this config and seed; cannot resume")
         else:
             design.write(dpath)
