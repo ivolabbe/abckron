@@ -21,7 +21,7 @@ from __future__ import annotations
 from importlib import import_module
 from typing import Any
 
-__version__ = "0.5.2"
+__version__ = "0.6.0"
 
 _API = {
     "Config": "abckron.config", "ConfigError": "abckron.config", "load_config": "abckron.config",

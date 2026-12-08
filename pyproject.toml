@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "abckron"
-version = "0.5.2"
+version = "0.6.0"
 description = "ABC-Kron: JWST catalog total fluxes by approximate Bayesian computation on injections"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,7 +12,7 @@ dependencies = [
     "numpy>=1.24",
     "scipy>=1.10",
     "astropy>=5.3",
-    "sep>=1.4,<1.5",
+    "sep==1.4.1",
     "matplotlib>=3.7",          # the diagnostic report is written by default (abckron.report)
 ]
 

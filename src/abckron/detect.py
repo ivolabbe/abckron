@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 # 2.3548); kept so that the filter kernel, and with it every detection, matches the release.
 FWHM_PER_SIGMA = 2.35
 FILTER_TYPE = "matched"          # aperpy's SEP filter type
+OVERFLOW_RETRIES = 6             # SEP buffer overflows: double the exhausted limit at most this often (64x)
 
 
 def native(a: np.ndarray, dtype: type = np.float32) -> np.ndarray:
@@ -64,14 +65,40 @@ def detect(det: np.ndarray, cfg: DetectionConfig) -> tuple[np.ndarray, np.ndarra
         segmentation map (int32), in which object i has the value i + 1.
 
     The whole image is detected at once (tiled detection is not implemented; `DetectionConfig` rejects
-    `tile_pix` > 0). SEP allocates its pixel buffer on every call; an image never needs more buffer pixels
-    than it has, so the buffer is `cfg.pixstack` capped at the image size. Detections are the same; on a
-    321 x 321 px injection stamp the call takes 8 instead of 34 ms.
+    `tile_pix` > 0). SEP allocates its pixel buffer on every call, so the buffer starts at `cfg.pixstack` capped
+    at the image size (on a 321 x 321 px injection stamp the call takes 8 instead of 34 ms). If SEP reports a
+    full pixel buffer or a deblending overflow, the exhausted limit is raised (first to `cfg.pixstack`, then
+    doubled) and the image detected again, at most OVERFLOW_RETRIES times, with a warning; without an overflow the
+    detections are those of a single call.
+
+    Raises:
+        RuntimeError: the buffers are still too small after OVERFLOW_RETRIES increases.
     """
-    sep.set_extract_pixstack(int(min(cfg.pixstack, det.size)))
-    sep.set_sub_object_limit(cfg.sub_object_limit)
-    objs, seg = sep.extract(native(det), cfg.thresh, err=None, minarea=cfg.minarea,
-                            filter_kernel=detection_kernel(cfg.filter_fwhm_pix), filter_type=FILTER_TYPE,
-                            deblend_nthresh=cfg.deblend_nthresh, deblend_cont=cfg.deblend_cont, clean=cfg.clean,
-                            segmentation_map=True)
-    return objs, np.ascontiguousarray(seg, dtype=np.int32)
+    stack, sub = int(min(cfg.pixstack, det.size)), int(cfg.sub_object_limit)
+    image = native(det)
+    for attempt in range(OVERFLOW_RETRIES + 1):
+        sep.set_extract_pixstack(stack)
+        sep.set_sub_object_limit(sub)
+        try:
+            objs, seg = sep.extract(image, cfg.thresh, err=None, minarea=cfg.minarea,
+                                    filter_kernel=detection_kernel(cfg.filter_fwhm_pix), filter_type=FILTER_TYPE,
+                                    deblend_nthresh=cfg.deblend_nthresh, deblend_cont=cfg.deblend_cont,
+                                    clean=cfg.clean, segmentation_map=True)
+            return objs, np.ascontiguousarray(seg, dtype=np.int32)
+        except Exception as e:
+            overflow = "pixel buffer full" in str(e) or "deblending overflow" in str(e)
+            if overflow and attempt == OVERFLOW_RETRIES:
+                raise RuntimeError(f"SEP buffers still too small after {OVERFLOW_RETRIES} increases (pixel buffer "
+                                   f"{stack:,}, sub-objects {sub:,}): raise [detection] pixstack and "
+                                   "sub_object_limit") from e
+            if "pixel buffer full" in str(e):
+                new = int(cfg.pixstack) if stack < cfg.pixstack else 2 * stack
+                log.warning("SEP pixel buffer full at %d pixels (image %d x %d): detecting again with %d",
+                            stack, *det.shape, new)
+                stack = new
+            elif "deblending overflow" in str(e):
+                log.warning("SEP deblending overflow at %d sub-objects: detecting again with %d", sub, 2 * sub)
+                sub *= 2
+            else:
+                raise
+    raise AssertionError("unreachable")

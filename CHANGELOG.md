@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0 (2026-12-09)
+
+Minor release: it marks the method change of 0.5.2 (concentration f(D) / f(2D), method v4.1), which should have
+been a minor rather than a patch release. Versions change the minor number when the totals of a method change.
+
+- Detection guards against SEP buffer overflows: on "internal pixel buffer full" or "object deblending
+  overflow" the exhausted limit is raised (the pixel buffer first to `[detection] pixstack`, then doubled) and the
+  image detected again, at most six times, with a warning; then a RuntimeError names the settings to raise.
+  Without an overflow the detections are unchanged (full UNCOVER LW mosaic: 74,085 objects either way).
+- SEP pinned to 1.4.1 (was >= 1.4, < 1.5), the version aperpy pins: detections depend on the SEP version.
+
 ## 0.5.2 (2026-12-09)
 
 - Method v4.1: the concentration feature `conc` is log10 f(D) / f(conc_factor x D), with D =
