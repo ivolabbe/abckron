@@ -17,9 +17,10 @@ exist, have the same shape, carry the configured pixel scale in their WCS, and t
 | `psf_native` | `native_effective_psf.fits` | PSF of the detection image (weighted mean of the native band PSFs), same format | rendering of injected sources |
 | `segmap_noise` | `segmap.fits` | segmentation map of the release on the same grid (> 0 inside sources) | masking of sources when the empty-aperture noise is measured |
 
-The release catalog (`[catalog] path`, an aperpy SUPER catalog) is optional. With it, `measure` matches each
+The release catalog (`[catalog] path`) is optional: an aperpy SUPER catalog, or a SExtractor or DJA/grizli catalog
+converted by `abckron catalog` (`abckron run --catalog` converts it automatically; `abckron.catalogs`). With it, `measure` matches each
 detection to a catalog row (`cat_id`) and selects the rows used for the closure weights (`[catalog] select`,
-default `use_phot == 1`), and `check-catalog` compares the measurements with the release. Catalog positions are
+default `use_phot == 1`), and `check-catalog` compares the measurements with the release (aperpy catalogs only). Catalog positions are
 converted from RA and Dec with the WCS of the Kron image (`xy_offset = "wcs"`) or shifted from mosaic pixels by the
 cutout origin (`xy_offset = [x0, y0]`).
 

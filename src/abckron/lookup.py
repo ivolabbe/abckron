@@ -36,15 +36,17 @@ def features(table: Any, d: EBData, fl: InputFlags, cfg: Config, growth: Any, no
 
     m_u: magnitude of u; lsn: log10 S/N of u; lc: log10 of the Kron total (Kron kept on every row) over u;
     zeta: arcsinh zeta_K; mfrac: Kron masked fraction; ldseg: log10 distance to the nearest other segment (px);
-    zown: arcsinh of the own-segment dipole over u; conc: log10 f_D020 / f_D048 (first and third apertures).
+    zown: arcsinh of the own-segment dipole over u; conc: log10 f(D) / f(conc_factor x D), `cfg.conc_columns`
+    ([photometry] conc_diameter_arcsec, conc_factor; methods before v4.1: the first and third apertures).
     """
     from abckron.calibrate import kernel_config
     raw = build_inputs(table, kernel_config(cfg), growth, noise, zeta_k_crit, 0.0)[0]
-    cols = cfg.aperture_columns
+    from abckron.measure import conc_columns
+    c_in, c_out = conc_columns(cfg)
     with np.errstate(divide="ignore", invalid="ignore"):
         lc = np.log10(np.where((raw.v > 0) & (d.u > 0), raw.v / d.u, 0.1))
         lsn = np.log10(np.clip(d.u / d.su, 0.1, None))
-        conc = np.log10(np.asarray(table[cols[0]], float) / np.asarray(table[cols[2]], float))
+        conc = np.log10(np.asarray(table[c_in], float) / np.asarray(table[c_out], float))
     out = {"m_u": np.nan_to_num(d.mag, nan=35.0), "lsn": np.nan_to_num(lsn, nan=-1.0),
             "lc": np.clip(np.nan_to_num(lc, nan=-1.0), -1, 1.5),
             "zeta": np.arcsinh(np.nan_to_num(d.zeta, nan=0.0)),

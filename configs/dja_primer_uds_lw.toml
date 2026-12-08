@@ -6,7 +6,7 @@
 
 [field]
 name = "dja-primer-uds-lw"
-method_version = "v4.0"
+method_version = "v4.1"
 pixel_scale_arcsec = 0.04
 zeropoint_ab = 31.4
 

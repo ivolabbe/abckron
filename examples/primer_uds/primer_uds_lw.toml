@@ -3,7 +3,7 @@
 # directory gives the commands: get_dja_cutout.py, abckron prepare, abckron run.
 [field]
 name = "primer-uds-lw-example"
-method_version = "v4.0"
+method_version = "v4.1"
 pixel_scale_arcsec = 0.04
 zeropoint_ab = 31.4                   # prepared images in nJy
 

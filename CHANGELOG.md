@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.2 (2026-12-09)
+
+- Method v4.1: the concentration feature `conc` is log10 f(D) / f(conc_factor x D), with D =
+  `[photometry] conc_diameter_arcsec` (0.20") and `conc_factor` (2), both fluxes measured by abckron, independent of
+  the aperture set; v4.0 took the first and third apertures of the set (0.20" and 0.48"). Models and configs of
+  earlier methods keep the old definition. The template and the shipped configs use v4.1. The measurement settings
+  change, so injection sets of earlier versions are not reused.
+- Release catalogs of SExtractor (FITS_1.0, FITS_LDAC, ASCII_HEAD) and DJA/grizli besides aperpy SUPER catalogs:
+  `abckron run --catalog` detects the format from the column names and converts the first two to `id`, `ra`, `dec`,
+  `use_phot` (SExtractor: `FLAGS < 4`); `abckron catalog CAT --out FILE` does the same for a configuration and
+  prints the `[catalog]` lines (`abckron.catalogs`).
+
 ## 0.5.1 (2026-12-08)
 
 - The PRIMER-UDS worked example uses a 6144 x 6144 pixel section (origin (10880, 3712) of primer-uds-grizli-v7.0,

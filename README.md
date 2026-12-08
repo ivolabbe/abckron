@@ -9,9 +9,11 @@ local-linear regression adjusts to the measurements of the source.
 
 Flux boosting by noise, light from neighbors and light missed in the outskirts of extended galaxies are thereby
 calibrated on sources of known flux. The same injections give completeness and magnitude-transfer functions that
-include blending and neighbor light, for luminosity functions (`examples/completeness/`). In injection tests on
-three fields, the fraction of sources at S/N >= 7 whose total flux is more than 4 times too high drops from 5.12%
-for the SExtractor Kron total to 0.19%, and the fraction more than 2 times too high from 14.01% to 1.59%.
+include blending and neighbor light, for luminosity functions (`examples/completeness/`). abckron needs only the
+images; a release catalog from aperpy, SExtractor or DJA/grizli is optional, recognized from its columns, and matched
+to the detections by position (Usage). In injection tests on three fields (method v4.0), the fraction of sources at S/N >= 7 whose
+total flux is more than 4 times too high drops from 5.12% for the SExtractor Kron total to 0.19%, and the fraction
+more than 2 times too high from 14.01% to 1.59%.
 
 ## Method
 
@@ -82,7 +84,7 @@ c = T / u, true, from the Kron flux and from ABC-Kron. Below: S/N, true total an
 |---|---|---|
 | m_u, log S/N | magnitude and S/N of u | brightness; flux boosting by noise |
 | log(Kron / u) | ratio of the Kron total to u | source extent; neighbor flux inside the Kron aperture |
-| log(f_D020 / f_D048) | ratio of the fluxes in apertures of 0.20" and 0.48" diameter | central concentration; separates point sources from compact galaxies |
+| log(f_D / f_2D) | ratio of the fluxes in circular apertures of diameter D = 0.20" and 2D, measured by abckron (`[photometry] conc_diameter_arcsec`, `conc_factor`; D of about 1.3 FWHM) | central concentration; separates point sources from compact galaxies |
 | asinh zeta_K | amplitude of the dipole (m = 1) component of the flux in the annulus R_K to 2 R_K, excluding all segmented pixels, in units of the noise | flux from neighbors below the detection threshold, such as the wings of bright galaxies |
 | Kron masked fraction | fraction of the Kron aperture covered by segments of other sources | detected neighbors overlapping the Kron aperture |
 | log d_seg | distance to the nearest pixel of another segment | crowding |
@@ -148,7 +150,7 @@ mosaics the background around each galaxy is over-subtracted, by about 10% of th
 ## Installation
 
 ```bash
-pip install "abckron @ git+https://github.com/ivolabbe/abckron@v0.5.1"
+pip install "abckron @ git+https://github.com/ivolabbe/abckron@v0.5.2"
 ```
 
 For development:
@@ -165,13 +167,29 @@ Dependencies: numpy, scipy, astropy, sep 1.4.x and matplotlib.
 One command gives the totals of a field from its images and, if there is one, its catalog:
 
 ```bash
-abckron run IMAGES_DIR --catalog SUPER_CATALOG.fits --out my-field     # --catalog is optional
+abckron run IMAGES_DIR --catalog CATALOG --out my-field     # --catalog is optional
 ```
 
 `IMAGES_DIR` holds either one science and one weight image per band (file names that differ only in the band and in
 sci / wht, as DJA mosaics) or the prepared images of an aperpy run (`docs/inputs.md`). The run takes about 14 minutes
 on eight cores for a 6144 x 6144 pixel image, most of it for the injections. It writes `my-field/totals.fits`,
 the configuration `my-field/<name>.toml`, and the model, validation and report under `my-field/runs/`.
+
+With `--catalog`, the detections are matched by position to the release catalog, whose selection defines the
+real sources of the calibration. Three formats are detected from the column names:
+
+| format | file | columns read | sources used |
+|---|---|---|---|
+| aperpy SUPER catalog | FITS | `id`, `ra`, `dec`, `use_phot`; point-source corrections from `use_aper`, `use_circle`, `tot_cor` | `use_phot == 1` |
+| SExtractor | FITS_1.0, FITS_LDAC or ASCII_HEAD | `NUMBER`, `ALPHA_J2000`, `DELTA_J2000` (or `X_WORLD`, `Y_WORLD`), `FLAGS` | `FLAGS < 4` |
+| DJA / grizli | `*_phot_apcorr.fits` | `id`, `ra`, `dec` | all |
+
+SExtractor and DJA catalogs are converted to `my-field/catalog_abckron.fits`; `--catalog-format` overrides the
+detection. For a configuration, convert a catalog once and copy the printed `[catalog]` lines:
+
+```bash
+abckron catalog my_sextractor.cat --out configs/my-field_catalog.fits
+```
 
 ### Step by step
 
@@ -181,6 +199,8 @@ The prepared images (detection and Kron images with their error maps, a valid-pi
 - one science and one weight image per band, for example DJA mosaics: `abckron prepare` builds them, with PSFs
   from stars in the field (`[prepare]` in the configuration);
 - an existing aperpy run: `[images]` points at its products, and its catalog (`[catalog] path`) is optional.
+
+A SExtractor or DJA/grizli catalog enters a configuration through `abckron catalog` (Usage).
 
 ```bash
 abckron init my-field --out configs        # my-field.toml (settings) and my-field.local.toml (machine paths)
@@ -219,7 +239,7 @@ magnitude transfer from the injections, for example for a z > 8 UV luminosity fu
 | column | unit | meaning |
 |---|---|---|
 | `det_id` | | detection number in the measured table |
-| `cat_id` | | row of the release catalog matched to the detection (-1: no match or no catalog) |
+| `cat_id` | | id of the release catalog row matched to the detection (aperpy and DJA `id`, SExtractor `NUMBER`; -1: no match or no catalog) |
 | `x`, `y` | pixel | position in the prepared images (zero-based) |
 | `selected` | | in the release selection (`[catalog] select`); without a catalog, a finite local depth |
 | `total`, `total_err` | nJy | total flux u c_50, and its 1-sigma error: u times half the 16-84% range of c, with a 1% systematic error of u added in quadrature |
@@ -228,7 +248,8 @@ magnitude transfer from the injections, for example for a z > 8 UV luminosity fu
 | `flag_lookup_sparse` | | the source lies outside the range well covered by the injections (1-3% of the detections in the test fields) |
 | `flag_depth` | | local noise below 0.3 times the field value (a defective error map) or not finite |
 
-For an aperpy catalog, the total correction is tot_cor = `total` / color-aperture flux.
+For an aperpy catalog, the total correction is tot_cor = `total` / color-aperture flux. For any catalog, `cat_id`
+joins the totals to its rows.
 
 ## Documentation
 

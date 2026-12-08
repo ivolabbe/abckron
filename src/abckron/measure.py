@@ -41,7 +41,7 @@ import sep
 from astropy.table import Table
 from scipy.spatial import cKDTree
 
-from abckron.config import Config, parse_select
+from abckron.config import LEGACY_CONC_METHODS, Config, parse_select
 from abckron.detect import detect, detection_image, native
 from abckron.features import FEATURE_COLUMNS, measure_features
 from abckron.inputs import required_columns, use_aper_index
@@ -59,6 +59,27 @@ THETA_MAX = np.pi / 2            # aperpy's angle convention: theta = min(theta,
 # ------------------------------------------------------------------------------------------------
 # photometry
 # ------------------------------------------------------------------------------------------------
+def conc_columns(cfg: Config) -> tuple[str, str]:
+    """Columns of the concentration f(D) / f(conc_factor x D) (lookup feature conc): from method v4.1 the
+    [photometry] conc_diameter_arcsec and conc_factor, before it the first and third apertures of the set."""
+    if cfg.field.method_version in LEGACY_CONC_METHODS:
+        ap = cfg.aperture_columns
+        return ap[0], ap[2]
+    d = cfg.photometry.conc_diameter_arcsec
+    c_in, c_out = (f"f_d{int(round(x * 100)):03d}" for x in (d, d * cfg.photometry.conc_factor))
+    return c_in, c_out
+
+
+def extra_aperture_items(cfg: Config) -> list[tuple[str, float]]:
+    """Concentration apertures outside the aperture set, measured as well: (column, radius in pixels)."""
+    if cfg.field.method_version in LEGACY_CONC_METHODS:
+        return []
+    d = cfg.photometry.conc_diameter_arcsec
+    items = [(c, x / 2.0 / cfg.field.pixel_scale_arcsec)
+             for c, x in zip(conc_columns(cfg), (d, d * cfg.photometry.conc_factor), strict=True)]
+    return [(c, r) for c, r in items if c not in cfg.aperture_columns]
+
+
 def photometry_mask(kerr: np.ndarray) -> np.ndarray:
     """SEP mask (float32, 1 = masked) of Kron-image pixels without a positive finite error."""
     mask = np.zeros(kerr.shape, np.float32)
@@ -84,7 +105,7 @@ def photometry(kimg: np.ndarray, kerr: np.ndarray, photmask: np.ndarray, seg: np
     """
     p = cfg.photometry
     out: dict[str, np.ndarray] = {}
-    for col, r in zip(cfg.aperture_columns, cfg.aperture_radii_pix, strict=True):
+    for col, r in [*zip(cfg.aperture_columns, cfg.aperture_radii_pix, strict=True), *extra_aperture_items(cfg)]:
         out[col], _, _ = sep.sum_circle(kimg, x, y, r, err=kerr, mask=photmask, subpix=0)
     kr, kflag = sep.kron_radius(kimg, x, y, a, b, theta, p.kron_param, mask=photmask, segmap=seg, seg_id=seg_id)
     kr = np.maximum(np.nan_to_num(kr, nan=0.0) * p.kron_fact, p.kron_min)

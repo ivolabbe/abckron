@@ -19,7 +19,7 @@ Each source is described by eight measured quantities (the summary statistics of
 | `m_u` | magnitude of u |
 | `lsn` | log10 S/N of u |
 | `lc` | log10 v / u |
-| `conc` | log10 f(0.20") / f(0.48"), the ratio of the fluxes in the two smallest catalog apertures |
+| `conc` | log10 f(D) / f(2D), D = 0.20": fluxes in two circular apertures measured by abckron on the Kron image (`[photometry] conc_diameter_arcsec` and `conc_factor`), independent of the catalog's aperture set. Method v4.0 used the first and third apertures of the set (0.20" and 0.48"); models of v4.0 keep that definition |
 | `zeta` | asinh of the dipole amplitude of the light in the annulus R_K-2 R_K outside all segments, times the area of the Kron circle, over the noise in a circle of radius R_K |
 | `mfrac` | fraction of the Kron aperture covered by other segments |
 | `ldseg` | log10 distance (pixels) to the nearest pixel of another segment |

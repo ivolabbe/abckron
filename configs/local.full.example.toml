@@ -17,7 +17,7 @@ psf_native = "native_effective_psf.fits"
 segmap_noise = "segmap.fits"
 
 [catalog]
-path = "/path/to/RELEASE_SUPER_CATALOG.fits"   # release catalog; "" without one
+path = "/path/to/RELEASE_SUPER_CATALOG.fits"   # aperpy SUPER catalog, or `abckron catalog` output for SExtractor/DJA; "" without one
 
 [prepare]                                 # only for abckron prepare (images made from per-band mosaics)
 input_dir = "/path/to/band_images"        # directory of the per-band science and weight images

@@ -45,19 +45,23 @@ Products: `runs/calibrate/vNN/model.json`, `runs/apply/vNN/totals.fits`, `runs/r
 ## Expected results
 
 On an Apple M-series laptop with eight workers, `abckron run data/cutouts --out primer-uds` takes about 14
-minutes (preparation 110 s, each set of 96,000 injections 4.7 minutes). The run of 2026-12-08 (abckron 0.5.0) gave:
+minutes (preparation 110 s, each set of 96,000 injections 4.7 minutes). The run of 2026-12-09 (abckron 0.5.2, method v4.1) gave:
 
 - `prepare`: 16 PSF stars (S/N >= 50, F444W 20.1-24.8 mag); 77% of the section valid (12.9 arcmin^2).
-- noise model: 5-sigma point-source depth 28.88 AB in the 0.20" aperture.
-- `measure`: 10,692 detections; 292 (2.7%) flagged `flag_lookup_sparse`.
+- noise model: 5-sigma point-source depth 28.88 AB in the 0.20" aperture of the LW stack.
+
+All statistics below are for the LW stack (detection on the mean of F277W, F356W and F444W, totals on the same mean
+matched to the F444W PSF) and for sources with S/N >= 7 in the color aperture:
+
+- `measure`: 7,467 of the 10,692 detections; 279 (3.7%) flagged `flag_lookup_sparse`.
 - validation on an independent set of 96,000 injections (19,141 scored, weighted to the detections), in percent
-  of the injections at S/N >= 7:
+  of the scored injections with S/N >= 7:
 
 | estimator | 4x too bright | 2x too bright | 2x too faint |
 |---|---|---|---|
 | SExtractor Kron | 2.07 | 6.75 | 0.66 |
-| ABC-Kron | 0.20 | 1.69 | 2.17 |
+| ABC-Kron | 0.22 | 1.65 | 2.15 |
 
-- real detections at S/N 5-7 in the color aperture with tot_cor > 5: 26.9% (SExtractor Kron), 8.6% (ABC-Kron).
+- real detections with tot_cor > 5 (> 10): 12.2% (2.1%) for SExtractor Kron, 3.5% (0.1%) for ABC-Kron.
 
 The injections are random, so a new run gives slightly different numbers.

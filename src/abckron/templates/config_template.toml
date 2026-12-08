@@ -14,7 +14,7 @@
 
 [field]
 name = "my-field"
-method_version = "v4.0"
+method_version = "v4.1"
 pixel_scale_arcsec = 0.04             # checked against the WCS of the prepared images
 zeropoint_ab = 31.4                   # AB zero point of the image unit (31.4 for nJy)
 
@@ -31,7 +31,7 @@ segmap_noise = "segmap.fits"          # release segmentation: masks sources in t
 section = []                          # [x0, y0, nx, ny]: use only this part of the images (zero-based pixels); [] all
 
 [catalog]                             # release catalog: selection of the prior rows and the emulation check
-path = ""                             # empty: no catalog (selected = finite depth)
+path = ""                             # empty: no catalog (selected = finite depth); SExtractor or DJA: abckron catalog
 select = "use_phot == 1"              # comparisons joined by "and"
 xy_offset = "wcs"                     # "wcs" (RA, Dec to pixels) or [x0, y0] of the cutout in the mosaic
 match_radius_pix = 2.0
@@ -45,6 +45,8 @@ ee_floors = []                        # release 1/EE per aperture: abckron floor
 kron_param = 6.0
 kron_fact = 2.5
 kron_min = 1.0
+conc_diameter_arcsec = 0.20           # concentration f(D) / f(conc_factor x D), measured by abckron (lookup feature conc)
+conc_factor = 2.0
 
 [detection]                           # SEP settings of the release's aperpy detection
 thresh = 1.2                          # absolute threshold on the S/N image

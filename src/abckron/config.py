@@ -145,8 +145,12 @@ class PhotometryConfig:
     kron_param: float = 6.0
     kron_fact: float = 2.5
     kron_min: float = 1.0
+    conc_diameter_arcsec: float = 0.20  # concentration (lookup feature conc): f(D) / f(conc_factor x D), measured
+    conc_factor: float = 2.0            # by abckron whatever the aperture set; methods before v4.1 used apertures 1 and 3
 
     def __post_init__(self) -> None:
+        if not self.conc_diameter_arcsec > 0 or not self.conc_factor > 1:
+            raise ValueError("conc_diameter_arcsec must be positive and conc_factor larger than 1")
         d = np.asarray(self.aperture_diameters_arcsec, float)
         if d.size == 0 or np.any(d <= 0) or np.any(np.diff(d) <= 0):
             raise ValueError("aperture_diameters_arcsec must be positive and increasing")
@@ -496,6 +500,7 @@ class PrepareConfig:
 
 
 LOOKUP_FEATURES = ("m_u", "lsn", "lc", "zeta", "mfrac", "ldseg", "zown", "conc")   # abckron.lookup.features
+LEGACY_CONC_METHODS = ("v2.1", "v2.1.1", "v2.1.2", "v3", "v4.0")   # conc = apertures 1 / 3 of the set
 
 
 @dataclass(frozen=True)
@@ -634,7 +639,8 @@ class PipelineConfig:
 # em_init = "mag_marginal"). A non-default value always enters the hash; [inject] stamp_half_pix changes the
 # zown of real sources and therefore real totals.
 HASH_OPTIONAL_SECTIONS = ("inject", "validate", "pipeline", "lookup", "prepare")
-HASH_OPTIONAL_KEYS = {"images": ("section",), "prior": ("beta_fit", "start_floor"), "method": ("env_isolated_nn_rk", "max_aper_snr", "ref_aper_iso_div",
+HASH_OPTIONAL_KEYS = {"images": ("section",), "photometry": ("conc_diameter_arcsec", "conc_factor"),
+                      "prior": ("beta_fit", "start_floor"), "method": ("env_isolated_nn_rk", "max_aper_snr", "ref_aper_iso_div",
                                                                       "ref_aper_iso_scope", "estimator")}
 # Keys removed on 2026-12-06 with the shared-prior and injection-free calibration code (MINERVA UDS study
 # v06-v08, where that code is kept). Model files and resolved configs written before store them at these defaults:
@@ -647,7 +653,8 @@ PATH_KEYS = {"images": ("dir",), "catalog": ("path",), "kernel": ("path",)}
 # a measured table is only valid with a config that agrees on them.
 MEASUREMENT_KEYS = {"field": ("pixel_scale_arcsec",),
                     "catalog": ("select", "xy_offset", "match_radius_pix"),
-                    "photometry": ("aperture_diameters_arcsec", "kron_param", "kron_fact", "kron_min"),
+                    "photometry": ("aperture_diameters_arcsec", "kron_param", "kron_fact", "kron_min",
+                                   "conc_diameter_arcsec", "conc_factor"),
                     "detection": None, "noise": ("depth_radius_pix",), "features": None,
                     "inject": ("stamp_half_pix",)}
 

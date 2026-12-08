@@ -130,6 +130,18 @@ def cmd_floors(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_catalog(args: argparse.Namespace) -> int:
+    from abckron.catalogs import prepare_catalog
+
+    out = Path(args.out)
+    path, fmt = prepare_catalog(Path(args.catalog), out.parent, args.format, out.name)
+    sys.stdout.write(f"# {Path(args.catalog).name}: {fmt} catalog\n[catalog]\npath = \"{path}\"\n"
+                     f"select = \"use_phot == 1\"\nxy_offset = \"wcs\"\n")
+    if fmt != "aperpy":
+        sys.stdout.write("# and in [photometry]: ee_norm = 0.96 (no point-source floors in this catalog)\n")
+    return 0
+
+
 def _read_prior(path: Path) -> EBPrior:
     """Prior JSON in abckron (EBPrior.to_dict) or the study format (no Kron-used n_eff)."""
     d = json.loads(path.read_text())
@@ -249,6 +261,13 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--check", action="store_true",
                    help="also check that the files exist and agree (shapes, WCS pixel scale, PSFs, catalog columns)")
     p.set_defaults(func=cmd_config)
+
+    p = sub.add_parser("catalog", help="detect a release catalog's format (aperpy, SExtractor, DJA) and write the "
+                                       "columns abckron reads; prints the [catalog] lines")
+    p.add_argument("catalog", help="catalog file: FITS, FITS_LDAC, SExtractor ASCII_HEAD, ECSV, ...")
+    p.add_argument("--out", default="catalog_abckron.fits", help="converted catalog (not written for aperpy)")
+    p.add_argument("--format", choices=("auto", "aperpy", "sextractor", "dja"), default="auto")
+    p.set_defaults(func=cmd_catalog)
 
     p = sub.add_parser("floors", help="release point-source floors 1/EE for [photometry] ee_floors")
     p.add_argument("--catalog", required=True, type=Path, help="release SUPER catalog (use_aper, use_circle, tot_cor)")

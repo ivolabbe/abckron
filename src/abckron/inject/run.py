@@ -53,7 +53,7 @@ from abckron.features import iso_radius, own_segment_dipole, segment_neighbors, 
 from abckron.inject.design import make_design
 from abckron.inject.render import render_unit_pair
 from abckron.inputs import use_aper_index
-from abckron.measure import is_absorbed_match, photometry, photometry_mask
+from abckron.measure import extra_aperture_items, is_absorbed_match, photometry, photometry_mask
 from abckron.noise import NoiseModel, load_noise, local_depth_factor, noise_meta
 
 log = logging.getLogger(__name__)
@@ -80,7 +80,7 @@ def output_schema(cfg: Config) -> dict[str, tuple[str, Any]]:
     for name in ("meas_x", "meas_y", "a", "b", "theta"):
         cols[name] = (f8, np.nan)
     cols |= {"tnpix": (i8, -1), "sep_flag": (i8, -1)}
-    cols |= {c: (f8, np.nan) for c in ap}
+    cols |= {c: (f8, np.nan) for c in [*ap, *(c for c, _ in extra_aperture_items(cfg))]}
     cols |= {"f_auto": (f8, np.nan), "f_auto_nofill": (f8, np.nan), "kron_factor": (f8, np.nan), "kron_flag": (i8, -1)}
     for name in ("kron_area_masked_frac", "r_kron_circ", "depth", "nn_dist_pix", "nn_flux_ratio"):
         cols[name] = (f8, np.nan)

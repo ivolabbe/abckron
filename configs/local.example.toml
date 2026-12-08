@@ -5,4 +5,4 @@
 dir = "/path/to/prepared"
 
 [catalog]
-path = "/path/to/RELEASE_SUPER_CATALOG.fits"     # "" without a release catalog
+path = "/path/to/RELEASE_SUPER_CATALOG.fits"     # "" without one; SExtractor or DJA: convert with abckron catalog

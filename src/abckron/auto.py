@@ -110,8 +110,12 @@ def template_config(base_dir: Path) -> Config:
 
 
 def build_config(images: Path, out: Path, name: str, catalog: Path | None, bands: list[str] | None,
-                 workers: int) -> tuple[Config, bool]:
-    """Configuration for `images` (and `catalog`) before the depth is known; True if the images need preparing."""
+                 workers: int, catalog_format: str = "auto") -> tuple[Config, bool]:
+    """Configuration for `images` (and `catalog`) before the depth is known; True if the images need preparing.
+
+    The catalog may be an aperpy SUPER catalog, a SExtractor or a DJA/grizli catalog (`abckron.catalogs`); the
+    format is detected from its columns unless `catalog_format` names it. Other formats are converted to
+    `out/catalog_abckron.fits` and give no point-source floors (ee_norm as without a catalog)."""
     cfg = template_config(out)
     prepared_names = [getattr(cfg.images, k) for k in ("kron", "kron_err", "detect_sci", "detect_err", "valid",
                                                        "psf_matched", "psf_native", "segmap_noise")]
@@ -138,13 +142,21 @@ def build_config(images: Path, out: Path, name: str, catalog: Path | None, bands
         cfg = dataclasses.replace(cfg, images=dataclasses.replace(cfg.images, dir=str(out / "prepared")),
                                   prepare=dataclasses.replace(cfg.prepare, input_dir=str(images), input_pattern=pattern,
                                                               bands=tuple(use), unit_njy=unit_njy))
+    fmt = None
     if catalog is not None:
+        from abckron.catalogs import prepare_catalog
+        catalog, fmt = prepare_catalog(catalog, out, catalog_format)
+    if fmt == "aperpy":
         from abckron.measure import open_catalog
         from abckron.psf import release_floors
         floors = release_floors(open_catalog(catalog), cfg.photometry.aperture_diameters_arcsec, allow_missing=True)
         log.info("catalog %s: point-source floors 1/EE %s", catalog.name, np.round(floors, 5).tolist())
         phot = dataclasses.replace(cfg.photometry, ee_norm="floors", ee_floors=tuple(float(f) for f in floors))
         cat = dataclasses.replace(cfg.catalog, path=str(catalog), xy_offset="wcs")
+    elif fmt is not None:
+        log.info("%s catalog: ee_norm = %.2f (no point-source floors); selected = use_phot == 1", fmt, NO_CATALOG_EE_NORM)
+        phot = dataclasses.replace(cfg.photometry, ee_norm=NO_CATALOG_EE_NORM, ee_floors=())
+        cat = dataclasses.replace(cfg.catalog, path=str(catalog), xy_offset="wcs", select="use_phot == 1")
     else:
         log.info("no catalog: ee_norm = %.2f; every detection with a finite depth is selected", NO_CATALOG_EE_NORM)
         phot = dataclasses.replace(cfg.photometry, ee_norm=NO_CATALOG_EE_NORM, ee_floors=())
@@ -179,7 +191,7 @@ def point_source_depth(cfg: Config, noise: Any) -> float:
 
 def run_field(images: str | Path, catalog: str | Path | None = None, out: str | Path = "abckron_run",
               name: str | None = None, bands: list[str] | None = None, workers: int | None = None,
-              command: str = "abckron run") -> Path:
+              command: str = "abckron run", catalog_format: str = "auto") -> Path:
     """Prepare (if needed), configure, calibrate, validate and apply for one field; return DIR/totals.fits."""
     from abckron.noise import load_noise, run_noise
     from abckron.pipeline import run_all
@@ -190,7 +202,7 @@ def run_field(images: str | Path, catalog: str | Path | None = None, out: str | 
     workers = workers or min(8, os.cpu_count() or 1)
     out.mkdir(parents=True, exist_ok=True)
     log.info("[1/4] configuration for %s (out: %s, %d workers)", images, out, workers)
-    cfg, needs_prepare = build_config(images, out, name, catalog, bands, workers)
+    cfg, needs_prepare = build_config(images, out, name, catalog, bands, workers, catalog_format)
     if needs_prepare:
         record = cfg.image_path("kron").parent / "prepare.json"
         if record.exists():
@@ -237,7 +249,11 @@ def add_run_parser(sub: Any) -> None:
                    help="directory of prepared images or of per-band sci / wht images (without -c)")
     p.add_argument("-c", "--config", type=Path, default=None, help="configuration file (instead of IMAGES)")
     p.add_argument("--local", type=Path, default=None, help="with -c: machine-local overrides (paths)")
-    p.add_argument("--catalog", type=Path, default=None, help="with IMAGES: release catalog (aperpy SUPER catalog)")
+    p.add_argument("--catalog", type=Path, default=None,
+                   help="with IMAGES: release catalog: aperpy SUPER, SExtractor (FITS, FITS_LDAC, ASCII_HEAD) or "
+                        "DJA/grizli; the format is detected from the columns")
+    p.add_argument("--catalog-format", choices=("auto", "aperpy", "sextractor", "dja"), default="auto",
+                   help="format of --catalog (default: detected)")
     p.add_argument("--out", type=Path, default=Path("abckron_run"), help="with IMAGES: output directory")
     p.add_argument("--name", default=None, help="with IMAGES: field name (default: the image directory's name)")
     p.add_argument("--bands", nargs="+", default=None, help="with IMAGES: the bands to use, reddest last")
@@ -259,7 +275,8 @@ def _cmd_run(args: Any) -> int:
     if (args.images is None) == (args.config is None):
         raise SystemExit("abckron run: give either an image directory or -c CONFIG")
     if args.config is None:
-        run_field(args.images, args.catalog, args.out, args.name, args.bands, args.workers, command_line(args))
+        run_field(args.images, args.catalog, args.out, args.name, args.bands, args.workers, command_line(args),
+                  args.catalog_format)
         return 0
     cfg = load_config(args.config, args.local)
     if args.workers:

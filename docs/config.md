@@ -77,7 +77,7 @@ Release catalog: matching of the detections (`cat_id`), selection of the real so
 
 | key | default | meaning |
 |---|---|---|
-| `path` | `""` | catalog file; empty: no match, `selected` = finite depth |
+| `path` | `""` | catalog file with the columns `id`, `ra`, `dec` and those of `select` (an aperpy SUPER catalog, or the output of `abckron catalog` for SExtractor and DJA/grizli catalogs); empty: no match, `selected` = finite depth |
 | `select` | `"use_phot == 1"` | selection, comparisons `column op number` joined by `and` (e.g. `use_phot == 1 and flag_star != 1`; `or` is not supported); checked when the config is loaded |
 | `xy_offset` | `"wcs"` | `"wcs"` (catalog RA, Dec to pixels) or `[x0, y0]`, the zero-based origin of the prepared cutout in the catalog's pixel frame |
 | `match_radius_pix` | `2.0` | nearest catalog position within this radius (pixels) |
@@ -95,6 +95,8 @@ Aperture set and Kron parameters (as in the release's aperpy run) and the encirc
 | `kron_param` | `6.0` | Kron radius parameter |
 | `kron_fact` | `2.5` | Kron factor |
 | `kron_min` | `1.0` | minimum Kron radius |
+| `conc_diameter_arcsec` | `0.20` | D of the concentration feature `conc` = log10 f(D) / f(conc_factor x D), both measured by abckron whatever the aperture set; about 1.3 FWHM of the PSF is a good choice (method v4.1; before it, `conc` was the first over the third aperture of the set) |
+| `conc_factor` | `2.0` | ratio of the outer to the inner concentration aperture |
 
 ### [detection]
 
