@@ -66,7 +66,9 @@ def detect(det: np.ndarray, cfg: DetectionConfig) -> tuple[np.ndarray, np.ndarra
 
     The whole image is detected at once (tiled detection is not implemented; `DetectionConfig` rejects
     `tile_pix` > 0). SEP allocates its pixel buffer on every call, so the buffer starts at `cfg.pixstack` capped
-    at the image size (on a 321 x 321 px injection stamp the call takes 8 instead of 34 ms). If SEP reports a
+    at the image size (on a 321 x 321 px injection stamp the call takes 8 instead of 34 ms). SEP can need more
+    buffer pixels than the image has, when nearly every pixel is above the threshold (stamps in the UNCOVER cluster
+    core; ivolabbe/abckron#1). If SEP reports a
     full pixel buffer or a deblending overflow, the exhausted limit is raised (first to `cfg.pixstack`, then
     doubled) and the image detected again, at most OVERFLOW_RETRIES times, with a warning; without an overflow the
     detections are those of a single call.

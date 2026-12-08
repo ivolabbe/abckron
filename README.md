@@ -150,7 +150,7 @@ mosaics the background around each galaxy is over-subtracted, by about 10% of th
 ## Installation
 
 ```bash
-pip install "abckron @ git+https://github.com/ivolabbe/abckron@v0.6.0"
+pip install "abckron @ git+https://github.com/ivolabbe/abckron@v0.6.1"
 ```
 
 For development:

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1 (2026-12-09)
+
+- `abckron inject --resume` of an interrupted R run: the saved design is compared with NaN equal to NaN (R designs
+  carry target_snr = NaN), so resuming no longer stops with "differs from the design" (J. Weaver, #2).
+- Test of a stamp above the detection threshold almost everywhere (J. Weaver, #1): the capped buffer overflows and
+  the overflow guard of 0.6.0 detects it with the full `[detection] pixstack`.
+
 ## 0.6.0 (2026-12-09)
 
 Minor release: it marks the method change of 0.5.2 (concentration f(D) / f(2D), method v4.1), which should have
