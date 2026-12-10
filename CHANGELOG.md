@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (branch onecat-injection)
+
+- Injection rendering and placement come from onecat (`onecat.inject`): `abckron.inject.render` re-exports
+  `onecat.inject.render`, and `design.py` takes uniform positions, sky blocks and the train/test split from
+  `onecat.inject.design`. Same draws as 0.6.1 (`tests/test_onecat_link.py`); new dependency `onecat`.
+
 ## 0.6.1 (2026-12-09)
 
 - `abckron inject --resume` of an interrupted R run: the saved design is compared with NaN equal to NaN (R designs

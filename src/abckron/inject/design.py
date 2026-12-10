@@ -37,51 +37,13 @@ MIN_BLOCKS = 8                 # fewer sky blocks in a design: WARNING (the pair
 POSITION_ROUNDS = 100          # _positions gives up after this many rounds of 4 n draws
 
 
-def n_block_columns(width_pix: int, block_pix: int) -> int:
-    """Number of sky blocks per row of an image `width_pix` wide."""
-    return -(-int(width_pix) // int(block_pix))
-
-
-def block_ids(x: np.ndarray, y: np.ndarray, width_pix: int, block_pix: int) -> np.ndarray:
-    """Sky block of each position: row * n_columns + column (B4 fix; unique for any image width)."""
-    col = (np.asarray(x, float) // block_pix).astype(int)
-    row = (np.asarray(y, float) // block_pix).astype(int)
-    return row * n_block_columns(width_pix, block_pix) + col
-
-
-def train_test_split(x: np.ndarray, y: np.ndarray, block_pix: int) -> np.ndarray:
-    """Checkerboard of sky blocks: "train" where block row + column is even, else "test"."""
-    return np.where(((np.asarray(y, float) // block_pix) + (np.asarray(x, float) // block_pix)) % 2 == 0,
-                    "train", "test")
+from onecat.inject.design import block_ids, n_block_columns, train_test_split, uniform_positions  # noqa: E402,F401
 
 
 def _positions(rng: np.random.Generator, n: int, valid: np.ndarray, margin: int) -> tuple[np.ndarray, np.ndarray]:
-    """Uniform positions on valid pixels at least `margin` pixels from the image edges.
-
-    Raises:
-        ValueError: the image is not larger than twice the margin, no valid pixel lies inside the margins,
-            or the valid fraction is so small that POSITION_ROUNDS rounds of draws do not give n positions.
-    """
-    ny, nx = valid.shape
-    if nx <= 2 * margin or ny <= 2 * margin:
-        raise ValueError(f"image {nx} x {ny} px is not larger than twice [inject] edge_margin_pix = {margin}")
-    if not np.any(valid[margin:ny - margin, margin:nx - margin] > 0):
-        raise ValueError(f"no valid pixel (valid > 0) lies {margin} px inside the image edges: check [images] valid "
-                         "(1 = usable) and edge_margin_pix")
-    xs: list[float] = []
-    ys: list[float] = []
-    for _ in range(POSITION_ROUNDS):
-        if len(xs) >= n:
-            break
-        x = rng.uniform(margin, nx - margin, 4 * n)
-        y = rng.uniform(margin, ny - margin, 4 * n)
-        ok = valid[np.round(y).astype(int), np.round(x).astype(int)] > 0
-        xs.extend(x[ok].tolist())
-        ys.extend(y[ok].tolist())
-    if len(xs) < n:
-        raise ValueError(f"only {len(xs)} of {n} positions on valid pixels after {POSITION_ROUNDS} rounds: the valid "
-                         "area inside the margins is too small")
-    return np.array(xs[:n]), np.array(ys[:n])
+    """Uniform positions on valid pixels at least `margin` px from the edges: onecat.inject.design.uniform_positions
+    (moved there 2026-12-11; same draws)."""
+    return uniform_positions(rng, n, valid, margin, POSITION_ROUNDS)
 
 
 def _profiles_g(rng: np.random.Generator, n: int, g: GDesignConfig) -> dict[str, np.ndarray]:
