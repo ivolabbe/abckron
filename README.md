@@ -1,5 +1,7 @@
 # ABC-Kron
 
+*Total magnitudes we trust.*
+
 Total fluxes of sources in JWST NIRCam catalogs, estimated by approximate Bayesian computation (ABC) with
 local-linear regression adjustment ([Beaumont, Zhang & Balding 2002, Genetics 162,
 2025](https://doi.org/10.1093/genetics/162.4.2025)) on artificial sources injected into the same image. The
