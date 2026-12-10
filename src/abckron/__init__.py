@@ -1,4 +1,6 @@
-"""abckron: ABC-Kron total fluxes for JWST catalogs, learned from injections into the same images.
+"""abckron: total magnitudes we trust.
+
+ABC-Kron total fluxes for JWST catalogs, learned from injections into the same images.
 
 Public API (loaded on first use, so that `abckron.cli` can set thread limits before numpy loads):
 
