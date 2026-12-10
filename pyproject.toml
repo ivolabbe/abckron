@@ -9,7 +9,7 @@ description = "ABC-Kron, total magnitudes we trust: JWST catalog total fluxes by
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "onecat",                      # injection: rendering and placement (onecat.inject)
+    "onecat @ git+https://github.com/ivolabbe/onecat",   # injection: rendering and placement (onecat.inject)
     "numpy>=1.24",
     "scipy>=1.10",
     "astropy>=5.3",
