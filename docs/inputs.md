@@ -48,6 +48,40 @@ per pixel:
 The pixel-based configuration keys (feature radii, kernel size classes, crowding distances) assume 0.04" pixels
 and a matched PSF similar to F444W; see "Other pixel scales" in `docs/config.md` before using another scale.
 
+## A multi-band detection image
+
+With `[detection] image = "chi_pos"` the detection image is the positive chi-mean C of the bands of `[multiband]`
+(onecat `ChiMeanImage`: the S/N image of every band smoothed with the Gaussian of `filter_fwhm_pix`, scaled to
+unit noise, negatives set to zero, squared, summed over the bands and standardized for the number of bands with
+data). C is not linear in the data, so the two roles of the images are split:
+
+| image | role |
+|---|---|
+| C (`detect_sci`, with `<name>_meta.json`) | detection: SEP without a filter at `[detection] thresh`; segments, centroids and shapes |
+| Kron image (`kron`, `kron_err`) | Kron radius, fluxes, depth and every feature, as with a linear detection image |
+
+The Kron image is the flux stack of the same bands with the weights t_b of `[multiband] kron_weights`:
+
+    F = sum_b t_b sci_b / rms_b^2 / sum_b t_b^2 / rms_b^2
+
+Totals and magnitudes refer to F. `abckron prepare` writes C, the Kron image and its error, the valid-pixel mask,
+the segmentation map for the noise model and the PSF from the bands; there is no `detect_err`. The bands must be
+background-subtracted, on one pixel grid and PSF-matched to the one PSF of `[multiband] psf`.
+
+An injection adds its source to every band and rebuilds C and its model in F inside the stamp, with the noise
+scales that `prepare` stored with C. A source of total flux F in the Kron image has the band fluxes
+
+    f_b = F sed_b / F(sed)
+
+where F(sed) is the stack formula above applied to the SED with the rms of the stamp center. The SED is flat in
+f_nu (`sed = "flat"`) or one of the classes of onecat's population mix, drawn at the source's magnitude
+(`sed = "population"`; the class is recorded in `sed_class`).
+
+Limits: one PSF for all bands; the template design T is not implemented for this option; the detection image must
+be built as the catalog's own detection image was (bands, kernel, noise scales, threshold), which is checked by
+comparing the detections of `abckron measure` with the catalog. One injection smooths every band's stamp twice:
+about 8 ms per band on a laptop core (0.06 s per injection with eight bands).
+
 ## Over-subtracted backgrounds
 
 The background subtraction of the mosaics should leave the outer parts of galaxies intact. For isolated bright

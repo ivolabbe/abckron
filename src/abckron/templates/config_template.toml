@@ -49,6 +49,8 @@ conc_diameter_arcsec = 0.20           # concentration f(D) / f(conc_factor x D),
 conc_factor = 2.0
 
 [detection]                           # SEP settings of the release's aperpy detection
+image = "linear"                      # "linear": detect_sci / detect_err, filtered by SEP; "chi_pos": detect_sci is the
+                                      # positive chi-mean of the [multiband] bands (smoothed first; no SEP filter)
 thresh = 1.2                          # absolute threshold on the S/N image
 minarea = 3
 filter_fwhm_pix = 3.5                 # Gaussian filter kernel
@@ -150,6 +152,16 @@ star_min_snr = 50.0                   # PSF stars: S/N within 10 px; fainter sta
 star_isolation_pix = 40.0             # PSF stars: no neighbor brighter than 5% within this distance
 min_stars = 5
 match_regularization = 1e-4           # Wiener kernel with Laplacian penalty
+
+[multiband]                           # only for [detection] image = "chi_pos": the bands behind the detection image
+dir = ""                              # directory of the band images (PSF-matched to one PSF, background-subtracted)
+bands = []                            # e.g. ["f115w", "f150w", "f200w", "f277w", "f356w", "f444w"]
+sci = "{band}_sci.fits"               # science image of a band
+wht = "{band}_wht.fits"               # inverse-variance weight of a band
+psf = ""                              # the one PSF of the bands (file in dir)
+unit_njy = 1.0                        # science unit of the bands in nJy
+kron_weights = []                     # weight of each band in the Kron image; []: 1 for bands redward of 1 micron, else 0
+sed = "population"                    # SED of injected sources: "population" (onecat.PopulationMix) or "flat" (flat f_nu)
 
 [lookup]                              # v4 estimator: log10(true / u) from the k nearest R injections
 features = ["m_u", "lsn", "lc", "zeta", "mfrac", "ldseg", "zown", "conc"]

@@ -1,0 +1,189 @@
+# ABC-Kron on a positive chi-mean detection image: the mock field of examples/chi_pos (README.md).
+#
+# Detection on the positive chi-mean of eight PSF-matched bands (each smoothed first), fluxes on the Kron image, the
+# flux stack of the six bands redward of 1 micron. Every injection adds its source to each band, with an SED class
+# drawn from onecat's population mix, and rebuilds both images in its stamp (abckron.multiband).
+# Machine paths ([images] dir, [multiband] dir) come from a local TOML: --local.
+
+[field]
+name = "chi-pos-mock"
+method_version = "v4.1"
+pixel_scale_arcsec = 0.04
+zeropoint_ab = 31.4                   # prepared images in nJy
+
+[images]
+dir = "prepared"                      # written by abckron prepare from the [multiband] bands
+kron = "kron.fits"                    # flux stack of the bands redward of 1 micron (nJy)
+kron_err = "kron_err.fits"
+detect_sci = "chi_pos.fits"           # the positive chi-mean (with chi_pos_meta.json); no detect_err
+valid = "valid_pixels.fits"
+psf_matched = "matched_psf.fits"
+psf_native = "matched_psf.fits"       # one PSF: the bands are PSF-matched
+segmap_noise = "segmap.fits"
+
+[catalog]
+path = ""                             # no release catalog: all detections with a finite depth are selected
+select = "use_phot == 1"
+xy_offset = "wcs"
+match_radius_pix = 2.0
+flux_unit_njy = 10.0
+
+[photometry]
+aperture_diameters_arcsec = [0.20, 0.32, 0.48, 0.70, 1.00, 1.40]
+ee_norm = 1.0                         # the mock sources hold all their flux inside the PSF image
+ee_floors = []
+kron_param = 6.0
+kron_fact = 2.5
+kron_min = 1.0
+
+[detection]
+image = "chi_pos"                     # positive chi-mean of the [multiband] bands; SEP without a filter
+thresh = 4.0                          # negated / data detections 3.3% on this mock (make_mock.py prints the scan)
+minarea = 3
+filter_fwhm_pix = 3.5                 # Gaussian that smooths every band before the bands are combined
+deblend_nthresh = 32
+deblend_cont = 1e-4
+clean = false
+pixstack = 5_000_000
+sub_object_limit = 4096
+tile_pix = 0
+tile_margin_pix = 400
+
+[noise]
+radii_pix = [1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 7.5, 8.75, 10.0, 12.5, 15.0, 17.5, 20.0, 25.0, 30.0, 35.0, 40.0]
+n_apertures = 30000
+seed = 20261205
+edge_pix = 60
+mask_dilate_iter = 3
+powerlaw_from_pix = 10.0
+depth_radius_pix = 10.0
+err_ref_stride = 97
+clip_nmad = 5.0
+
+[features]
+annulus_width_pix = 10.0
+min_radius_pix = 2.5
+window_pix = 40.0
+
+[method]
+nofill = true
+kron_floor_pix = 2.5                  # D020 radius
+max_aper_idx = 2                      # D048
+switch_max_snr = inf                  # EB-Kron: Kron-free rule at every S/N
+crowd_rules = ["d_seg", "zeta_iso", "mfrac_iso2"]
+crowd_d_seg_pix = 8.0
+crowd_zeta_iso_crit = 2.0 
+crowd_mfrac_iso2_min = 0.05
+crowd_norm_radius_pix = 8.75          # D070 radius
+zeta_k_crit = "calibrate"             # 99th percentile of the field's isolated G injections
+zeta_k_percentile = 99.0
+halo_crit = 0.5
+max_aper_snr = 20.0                   # D048 cap only below S/N 20
+estimator = "lookup"                  # ABC-Kron; "eb": EB-Kron
+halo_cap_idx = 3                      # D070
+halo_u = "use_aper"
+f_sys = [0.01, 0.02]
+depth_floor = 0.3
+env_isolated_nn_rk = 2.0                             # EB-Kron: isolated kernel class beyond 2 R_K
+
+[prior]
+mag_centers = { start = 19.0, stop = 31.5, step = 0.5 }
+area_centers_log10pix = { start = 0.5, stop = 3.75, step = 0.25 }
+kernel_mag = 0.4
+kernel_area_dex = 0.15
+n_iter = 250
+tol_gap = 0.0
+area = "iso"
+beta = 0.0
+halo_area_cap = "before_rescale"
+em_init = "mag_marginal"
+em_exclude_flat = true
+
+[kernel]
+mode = "fit"                                         # EB-Kron error kernel fitted on the field's G injections
+path = ""
+size_edges_pix = [0.0, 8.0, 16.0]
+n_comp = 3
+n_iter = 500
+min_n = 100
+max_sys_ratio = 0.5
+cells = { env0 = "mixture", env1 = "mixture", env2 = "mixture" }
+
+[errors]
+inflation = "calibrate"                              # EB-Kron: error inflation per class
+
+[flags]
+kron_masked_d_seg_pix = 2.5
+kron_masked_frac = 0.5
+depth_below = 0.3
+prior_sparse_n_eff = 5.0
+
+# Injections (abckron inject) and validation (abckron validate).
+[lookup]
+features = ["m_u", "lsn", "lc", "zeta", "mfrac", "ldseg", "zown", "conc"]
+k = 100
+local_linear = true
+sparse_reach = 1.0
+
+[inject]
+stamp_half_pix = 160                  # 321 x 321 px stamps (12.84 arcsec)
+edge_margin_pix = 170
+block_pix = 500                       # 16 sky blocks on the 2048 px mock (bootstrap unit of validate)
+match_radius_pix = 3.0
+absorbed_flux_share = 0.5
+
+[inject.G]                            # profile grid in true D020 S/N
+point_frac = 0.2
+re_arcsec = [0.02, 1.0]
+n_sersic = [1.0, 4.0]
+q = [0.3, 1.0]
+snr = [1.5, 20.0, 500.0]
+faint_frac = 0.6
+snr_aperture_idx = 0
+
+[inject.R]                            # realistic proposal; the magnitude range is depth-specific
+mag = [21.0, 31.0]                    # Kron-image magnitudes, to about 2 mag below the detection limit
+count_slope = 0.25
+point_frac = 0.07
+re_pivot_mag = 27.0
+re_at_pivot_arcsec = 0.15
+re_mag_slope = -0.1
+re_scatter_dex = 0.35
+re_clip_arcsec = [0.01, 2.0]
+n_sersic_weights = [0.55, 0.30, 0.15]
+n_sersic_ranges = [[0.8, 1.5], [1.5, 2.5], [2.5, 4.0]]
+q = [0.25, 1.0]
+
+[validate]
+snr_bins = [5.0, 7.0, 10.0, 20.0, 50.0, 100.0, 1e9]
+snr_thresholds = [5.0, 20.0]
+size_classes_arcsec = [0.1, 0.3]
+closure = "fit"                       # R closure weights fitted to this field's measured detections
+closure_params = { alpha = 0.25, r27_arcsec = 0.13, sigma_dex = 0.25, f_point = 0.03 }
+closure_grid = { alpha = [0.15, 0.2, 0.25, 0.3, 0.35], r27_arcsec = [0.05, 0.07, 0.1, 0.13, 0.16, 0.2], sigma_dex = [0.15, 0.2, 0.25, 0.3], f_point = [0.03, 0.07, 0.15] }
+n_boot = 2000
+boot_seed = 7
+
+# abckron run: injection sets for calibration and independent validation sets.
+[pipeline]
+n_inject_G = 3000                     # reduced for the example (default 12000)
+n_inject_R = 16000                    # reduced for the example (default 96000): the lookup trains on this set
+seeds_calibrate = [101, 102]
+seeds_validate = [201, 202]
+workers = 8                           # injection processes: at most the machine's cores
+
+# abckron prepare: valid pixels of the mock (the other keys are for a linear detection image).
+[prepare]
+valid_weight_fraction = 0.2
+valid_bin_pix = 16
+erode_pix = 21
+
+[multiband]                           # the bands behind the detection image and the Kron image
+dir = "bands"                         # written by make_mock.py
+bands = ["f814w", "f090w", "f115w", "f150w", "f200w", "f277w", "f356w", "f444w"]
+sci = "{band}_sci.fits"
+wht = "{band}_wht.fits"
+psf = "psf.fits"
+unit_njy = 10.0
+kron_weights = []                     # 1 for the six bands redward of 1 micron, 0 for F814W and F090W
+sed = "population"                    # SED class of every injection from onecat's population mix

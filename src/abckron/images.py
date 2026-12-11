@@ -95,6 +95,8 @@ def check_prepared(cfg: Config) -> list[str]:
     problems: list[str] = []
     shapes = {}
     for name in PREPARED_IMAGES + PSF_IMAGES:
+        if name == "detect_err" and cfg.detection.image != "linear":      # a multi-band detection image has none
+            continue
         path = cfg.image_path(name)
         if not path.is_file():
             problems.append(f"[images] {name}: {path} does not exist")

@@ -45,6 +45,7 @@ from abckron.config import LEGACY_CONC_METHODS, Config, parse_select
 from abckron.detect import detect, detection_image, native
 from abckron.features import FEATURE_COLUMNS, measure_features
 from abckron.inputs import required_columns, use_aper_index
+from abckron.multiband import image_keys, is_multiband, read_detection_image
 from abckron.noise import NoiseModel, load_noise, local_depth, noise_meta
 
 log = logging.getLogger(__name__)
@@ -180,6 +181,8 @@ def measure_image(kimg: np.ndarray, kerr: np.ndarray, det: np.ndarray, noise: No
     ids = np.arange(1, n + 1, dtype=np.int32)
     t = Table({"det_id": ids, "x": x, "y": y, "a": a, "b": b, "theta": theta, "tnpix": objs["tnpix"],
                "sep_flag": objs["flag"]})
+    if is_multiband(cfg):
+        t["det_peak"] = objs["peak"]            # peak of the detection image in the segment
     for k, v in photometry(kimg, kerr, photmask, seg, ids, x, y, a, b, theta, cfg).items():
         t[k] = v
     del photmask
@@ -228,7 +231,7 @@ def check_measure_inputs(cfg: Config, noise_path: str | Path) -> None:
         KeyError: the catalog lacks a column `measure` reads.
         ValueError: the noise file is neither a noise model nor a model file.
     """
-    files = [cfg.image_path(k) for k in ("kron", "kron_err", "detect_sci", "detect_err")] + [Path(noise_path)]
+    files = [cfg.image_path(k) for k in image_keys(cfg)] + [Path(noise_path)]
     if cfg.catalog.path:
         files.append(cfg.path(cfg.catalog.path))
     missing = [str(p) for p in files if not Path(p).is_file()]
@@ -335,9 +338,12 @@ def measure(cfg: Config, noise: NoiseModel) -> tuple[Table, np.ndarray]:
     """
     from abckron.images import load_images
 
-    im = load_images(cfg, {"detect_sci": np.float32, "detect_err": np.float32})
-    det = detection_image(im.pop("detect_sci"), im.pop("detect_err"))
-    del im
+    if is_multiband(cfg):
+        det = read_detection_image(cfg)
+    else:
+        im = load_images(cfg, {"detect_sci": np.float32, "detect_err": np.float32})
+        det = detection_image(im.pop("detect_sci"), im.pop("detect_err"))
+        del im
     k = load_images(cfg, {"kron": np.float32, "kron_err": np.float32})
     if k["kron"].shape != det.shape:
         raise ValueError(f"Kron image {k['kron'].shape} and detection image {det.shape} differ in shape")
@@ -375,7 +381,7 @@ def run_measure(cfg: Config, noise_path: str | Path, runs_root: str | Path, comm
             out["segmap"] = run_dir / "segmap.fits"
             fits.writeto(out["segmap"], seg)
             products["segmap.fits"] = "detection segmentation (detection det_id has value det_id)"
-        inputs = {k: cfg.image_path(k) for k in ("kron", "kron_err", "detect_sci", "detect_err")}
+        inputs = {k: cfg.image_path(k) for k in image_keys(cfg)}
         inputs["noise_model"] = Path(noise_path)
         if cfg.catalog.path:
             inputs["catalog"] = cfg.path(cfg.catalog.path)

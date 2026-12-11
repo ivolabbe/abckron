@@ -163,10 +163,21 @@ class PhotometryConfig:
             raise ValueError("ee_norm must be positive")
 
 
+DETECTION_IMAGES = ("linear", "chi_pos")
+MULTIBAND_SEDS = ("population", "flat")
+
+
 @dataclass(frozen=True)
 class DetectionConfig:
-    """SEP detection emulating the release's aperpy run."""
+    """SEP detection emulating the release's aperpy run.
 
+    image: "linear" (default): the noise-equalized image detect_sci / detect_err, filtered by SEP with a Gaussian of
+    FWHM filter_fwhm_pix. "chi_pos": detect_sci is the positive chi-mean of the bands of `[multiband]`, each smoothed
+    with that Gaussian before they are combined (onecat.ChiMeanImage); SEP runs without a filter and `thresh` is
+    the threshold on that image (abckron.multiband).
+    """
+
+    image: str = "linear"
     thresh: float = 1.2
     minarea: int = 3
     filter_fwhm_pix: float = 3.5
@@ -186,6 +197,8 @@ class DetectionConfig:
         if self.tile_pix != 0 or self.tile_margin_pix != 400:
             raise ValueError("tiled detection is not implemented: keep tile_pix = 0 and tile_margin_pix = 400 "
                              "(reserved keys); measure a large mosaic in cutouts")
+        if self.image not in DETECTION_IMAGES:
+            raise ValueError(f"detection: image must be one of {DETECTION_IMAGES}, got {self.image!r}")
 
 
 @dataclass(frozen=True)
@@ -554,6 +567,35 @@ class TDesignConfig:
 
 
 @dataclass(frozen=True)
+class MultibandConfig:
+    """The bands behind a multi-band detection image (`[detection] image = "chi_pos"`; abckron.multiband).
+
+    The bands share one PSF and the pixel grid of the prepared images. `abckron prepare` builds the detection image
+    and the Kron image from them; every injection adds its source to each band and rebuilds both in its stamp.
+    """
+
+    dir: str = ""                                       # directory of the band images (relative to the config)
+    bands: tuple[str, ...] = ()
+    sci: str = "{band}_sci.fits"                        # science image of a band, in dir
+    wht: str = "{band}_wht.fits"                        # inverse-variance weight of a band, in dir
+    psf: str = ""                                       # the one PSF of the bands (file in dir; odd square)
+    unit_njy: float = 1.0                               # science unit of the bands in nJy
+    kron_weights: tuple[float, ...] = ()                # weight of each band in the Kron image (flux stack); (): 1 for
+                                                        # every band redward of 1 micron, else 0
+    sed: str = "population"                             # SED of an injected source: "population" (drawn from
+                                                        # onecat.PopulationMix by its magnitude) or "flat" (flat f_nu)
+
+    def __post_init__(self) -> None:
+        if self.sed not in MULTIBAND_SEDS or not self.unit_njy > 0:
+            raise ValueError(f"multiband: sed must be one of {MULTIBAND_SEDS} and unit_njy positive")
+        if self.kron_weights and (len(self.kron_weights) != len(self.bands) or min(self.kron_weights) < 0
+                                  or max(self.kron_weights) <= 0):
+            raise ValueError("multiband: kron_weights needs one non-negative weight per band, not all zero")
+        if len(set(self.bands)) != len(self.bands):
+            raise ValueError("multiband: bands must be unique")
+
+
+@dataclass(frozen=True)
 class InjectConfig:
     """Source injection into the prepared images (one source per 2 stamp_half_pix + 1 stamp)."""
 
@@ -638,8 +680,9 @@ class PipelineConfig:
 # [pipeline] (milestone 2); keys [prior] beta_fit (only for beta = "calibrate") and start_floor (only for
 # em_init = "mag_marginal"). A non-default value always enters the hash; [inject] stamp_half_pix changes the
 # zown of real sources and therefore real totals.
-HASH_OPTIONAL_SECTIONS = ("inject", "validate", "pipeline", "lookup", "prepare")
-HASH_OPTIONAL_KEYS = {"images": ("section",), "photometry": ("conc_diameter_arcsec", "conc_factor"),
+HASH_OPTIONAL_SECTIONS = ("inject", "validate", "pipeline", "lookup", "prepare", "multiband")
+HASH_OPTIONAL_KEYS = {"images": ("section",), "detection": ("image",),
+                      "photometry": ("conc_diameter_arcsec", "conc_factor"),
                       "prior": ("beta_fit", "start_floor"), "method": ("env_isolated_nn_rk", "max_aper_snr", "ref_aper_iso_div",
                                                                       "ref_aper_iso_scope", "estimator")}
 # Keys removed on 2026-12-06 with the shared-prior and injection-free calibration code (MINERVA UDS study
@@ -648,7 +691,7 @@ HASH_OPTIONAL_KEYS = {"images": ("section",), "photometry": ("conc_diameter_arcs
 RETIRED_KEYS = {"prior": {"err_ref_common_njy": 0.0, "gamma": 0.0, "q_floor": 1.05, "min_snr": 0.0}}
 # Machine paths: left out of Config.sha256() (recorded with their file SHA-256 in every MANIFEST), so the same
 # method settings have the same hash on every machine and with or without --local.
-PATH_KEYS = {"images": ("dir",), "catalog": ("path",), "kernel": ("path",)}
+PATH_KEYS = {"images": ("dir",), "catalog": ("path",), "kernel": ("path",), "multiband": ("dir",)}
 # Settings that define the measured columns of real and injected detections (Config.measurement_sha256):
 # a measured table is only valid with a config that agrees on them.
 MEASUREMENT_KEYS = {"field": ("pixel_scale_arcsec",),
@@ -677,6 +720,7 @@ class Config:
     flags: FlagsConfig = FlagsConfig()
     prepare: PrepareConfig = PrepareConfig()          # abckron prepare (images from band mosaics)
     lookup: LookupConfig = LookupConfig()            # v4 estimator (abckron.lookup), with [method] estimator = "lookup"
+    multiband: MultibandConfig = MultibandConfig()   # bands of a multi-band detection image (abckron.multiband)
     inject: InjectConfig = InjectConfig()            # milestone 3b (abckron.inject)
     validate: ValidateConfig = ValidateConfig()      # milestone 3b (abckron.validate)
     pipeline: PipelineConfig = PipelineConfig()      # abckron run
@@ -685,6 +729,8 @@ class Config:
     def __post_init__(self) -> None:
         n_ap = len(self.photometry.aperture_diameters_arcsec)
         m = self.method
+        if self.detection.image != "linear" and not self.multiband.bands:
+            raise ValueError(f"[detection] image = {self.detection.image!r} needs the bands of [multiband]")
         if not (0 <= m.max_aper_idx < n_ap and 0 <= m.halo_cap_idx < n_ap):
             raise ValueError(f"max_aper_idx and halo_cap_idx must index the {n_ap} apertures")
         radii = self.aperture_radii_pix
@@ -740,7 +786,8 @@ class Config:
         if not include_paths:
             for section, keys in PATH_KEYS.items():
                 for key in keys:
-                    d[section].pop(key)
+                    if section in d:                    # an optional section at its defaults is already left out
+                        d[section].pop(key)
         s = json.dumps(d, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(s.encode()).hexdigest()
 
@@ -753,6 +800,10 @@ class Config:
         images and the noise model, which are checked separately)."""
         d = self.to_dict()
         sub = {s: (d[s] if keys is None else {k: d[s][k] for k in keys}) for s, keys in MEASUREMENT_KEYS.items()}
+        if self.detection.image == "linear":            # key added 2026-12-12: tables measured before keep their hash
+            sub["detection"].pop("image")
+        else:                                           # a multi-band detection image: its bands define the columns
+            sub["multiband"] = {k: v for k, v in d["multiband"].items() if k not in PATH_KEYS["multiband"]}
         s = json.dumps(sub, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(s.encode()).hexdigest()
 

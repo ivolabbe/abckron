@@ -77,7 +77,7 @@ def _profiles_r(rng: np.random.Generator, n: int, r: RDesignConfig) -> dict[str,
     return {"point": point, "re": re, "sersic_n": sersic_n, "target_snr": np.full(n, np.nan), "mag_total": m}
 
 
-def make_design(kind: str, n: int, seed: int, valid: np.ndarray, cfg: InjectConfig) -> Table:
+def make_design(kind: str, n: int, seed: int, valid: np.ndarray, cfg: InjectConfig, sed_draw: bool = False) -> Table:
     """Draw the trial parameters of one injection set.
 
     Args:
@@ -86,11 +86,13 @@ def make_design(kind: str, n: int, seed: int, valid: np.ndarray, cfg: InjectConf
         seed: seed of numpy's default generator (the whole design follows from it).
         valid: valid-pixel mask of the images (positions are drawn where valid > 0).
         cfg: `[inject]` configuration.
+        sed_draw: add the column sed_u, a uniform number in [0, 1) per trial from which the trial's SED class is
+            drawn at its magnitude (multi-band detection image with the population mix; abckron.multiband).
 
     Returns:
         One row per trial: trial, set, x, y (zero-based image pixels), block, split, target_snr (G),
-        mag_total (R), kind ("point" or "sersic"), re_arcsec, n_sersic, q, pa (radians). The meta
-        records the design parameters, seed, image shape and block layout.
+        mag_total (R), kind ("point" or "sersic"), re_arcsec, n_sersic, q, pa (radians), and sed_u with
+        `sed_draw`. The meta records the design parameters, seed, image shape and block layout.
     """
     if kind not in DESIGNS:
         raise ValueError(f"design must be one of {DESIGNS}, got {kind!r}")
@@ -111,6 +113,8 @@ def make_design(kind: str, n: int, seed: int, valid: np.ndarray, cfg: InjectConf
     q_lo, q_hi = cfg.G.q if kind == "G" else cfg.R.q
     t["q"] = np.where(point, 1.0, rng.uniform(q_lo, q_hi, n))
     t["pa"] = rng.uniform(0, np.pi, n)
+    if sed_draw:                # drawn last: every other column equals that of a design without it
+        t["sed_u"] = rng.uniform(size=n)
     params = asdict(cfg.G if kind == "G" else cfg.R)
     t.meta.update({"DESIGN": kind, "SEED": int(seed), "NTRIAL": int(n), "IMGSHAPE": json.dumps(list(valid.shape)),
                    "BLOCKPIX": int(cfg.block_pix), "BLOCKCOL": n_block_columns(valid.shape[1], cfg.block_pix),

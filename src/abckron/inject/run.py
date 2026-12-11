@@ -54,6 +54,7 @@ from abckron.inject.design import make_design
 from abckron.inject.render import render_unit_pair
 from abckron.inputs import use_aper_index
 from abckron.measure import extra_aperture_items, is_absorbed_match, photometry, photometry_mask
+from abckron.multiband import Multiband, image_keys, is_multiband
 from abckron.noise import NoiseModel, load_noise, local_depth_factor, noise_meta
 
 log = logging.getLogger(__name__)
@@ -89,6 +90,8 @@ def output_schema(cfg: Config) -> dict[str, tuple[str, Any]]:
              "zeta_n": (i8, -1)}
     for name in ("r_iso", "d_seg", "mfrac_iso2", "zamp_iso", "zown"):
         cols[name] = (f8, np.nan)
+    if is_multiband(cfg):       # SED class of the source (-1: flat f_nu) and the detection image's peak in its segment
+        cols |= {"sed_class": (i8, -1), "det_peak": (f8, np.nan)}
     return cols
 
 
@@ -112,11 +115,13 @@ class TrialContext:
     psf_native: np.ndarray
     psf_matched: np.ndarray
     templates: Any = None                    # TemplateRenderer when [inject.T] library is set (design T)
+    multi: Multiband | None = None           # bands of a multi-band detection image ([detection] image)
 
     @classmethod
     def open(cls, cfg: Config, noise: NoiseModel) -> TrialContext:
         """Memory-map the four prepared images, read both PSFs (float64) and open the template library if set."""
-        images = {k: fits.getdata(cfg.image_path(k), memmap=True)[cfg.images.slices] for k in IMAGE_KEYS}
+        keys = ("kron", "kron_err") if is_multiband(cfg) else IMAGE_KEYS     # multi-band: detection from the bands
+        images = {k: fits.getdata(cfg.image_path(k), memmap=True)[cfg.images.slices] for k in keys}
         shapes = {k: v.shape for k, v in images.items()}
         if len(set(shapes.values())) != 1:
             raise ValueError(f"prepared images differ in shape: {shapes}")
@@ -125,7 +130,9 @@ class TrialContext:
         from abckron.inject.templates import TemplateLibrary, TemplateRenderer, library_path
         lib = library_path(cfg)
         renderer = TemplateRenderer(TemplateLibrary.load(lib), psf_nat, psf_mat) if lib is not None else None
-        return cls(cfg, noise, images, psf_nat, psf_mat, renderer)
+        if is_multiband(cfg) and lib is not None:
+            raise ValueError("template injections (design T) are not implemented for a multi-band detection image")
+        return cls(cfg, noise, images, psf_nat, psf_mat, renderer, Multiband.open(cfg) if is_multiband(cfg) else None)
 
 
 _CTX: dict[str, TrialContext] = {}
@@ -175,7 +182,9 @@ def run_trial(row: Mapping[str, Any], ctx: TrialContext) -> dict[str, Any]:
     if not (h <= xi < nx - h and h <= yi < ny - h):
         raise ValueError(f"trial {row['trial']}: stamp at ({xi}, {yi}) leaves the image; raise edge_margin_pix")
     sl = (slice(yi - h, yi + h + 1), slice(xi - h, xi + h + 1))
-    opt, oerr = native(ctx.images["detect_sci"][sl], np.float64), native(ctx.images["detect_err"][sl], np.float64)
+    multi = ctx.multi
+    if multi is None:
+        opt, oerr = native(ctx.images["detect_sci"][sl], np.float64), native(ctx.images["detect_err"][sl], np.float64)
     kimg, kerr = native(ctx.images["kron"][sl], np.float64), native(ctx.images["kron_err"][sl], np.float64)
     tx, ty = float(row["x"]) - xi + h, float(row["y"]) - yi + h
     re_pix = float(row["re_arcsec"]) / cfg.field.pixel_scale_arcsec
@@ -202,8 +211,17 @@ def run_trial(row: Mapping[str, Any], ctx: TrialContext) -> dict[str, Any]:
         out[f"true_frac_{c.removeprefix('f_')}"] = float(f)
 
     # the source on the Kron image; fluxes at the true position (invalid pixels masked)
-    model = native(total * s_mat, np.float64)
-    kimg_src = kimg + total * s_mat
+    if multi is None:
+        model = native(total * s_mat, np.float64)
+        kimg_src = kimg + total * s_mat
+    else:                       # the source goes into every band; the Kron image gets its noiseless model
+        scis, rmss = multi.window(sl)
+        fluxes, out["sed_class"] = multi.band_fluxes(total, rmss, h, h, float(row["sed_u"]) if multi.mix is not None else 0.0,
+                                                     cfg.field.zeropoint_ab)
+        if fluxes is None:      # no band of the Kron image has data at the position
+            return out
+        model = multi.kron_model(rmss, fluxes, s_mat)
+        kimg_src = kimg + model
     photmask = photometry_mask(kerr)
     valid = (kerr > 0) & np.isfinite(kerr)
     xs, ys = np.full(n_ap, tx), np.full(n_ap, ty)
@@ -212,8 +230,11 @@ def run_trial(row: Mapping[str, Any], ctx: TrialContext) -> dict[str, Any]:
     for c, a_, b_ in zip(ap_cols, fm_t, fn_t, strict=True):
         out[f"model_true_{c}"], out[f"noisy_true_{c}"] = float(a_), float(b_)
 
-    det_before = stamp_detection_image(opt, oerr)
-    det = stamp_detection_image(opt + total * s_nat, oerr)
+    if multi is None:
+        det_before = stamp_detection_image(opt, oerr)
+        det = stamp_detection_image(opt + total * s_nat, oerr)
+    else:
+        det_before, det = multi.detection_pair(scis, rmss, fluxes, s_mat)
 
     # detection and match (study common.measure_target)
     objs, seg = detect(det, cfg.detection)
@@ -228,6 +249,8 @@ def run_trial(row: Mapping[str, Any], ctx: TrialContext) -> dict[str, Any]:
     o = objs[i]
     out.update(detected=True, match_dist=float(d[i]), meas_x=float(o["x"]), meas_y=float(o["y"]), a=float(o["a"]),
                b=float(o["b"]), theta=float(min(o["theta"], np.pi / 2)), tnpix=int(o["tnpix"]), sep_flag=int(o["flag"]))
+    if multi is not None:
+        out["det_peak"] = float(o["peak"])
     ob, _ = detect(det_before, cfg.detection)
     out["preexisting"] = bool(len(ob) and np.min(np.hypot(ob["x"] - tx, ob["y"] - ty)) <= r_match)
     out["pre_dist"], out["pre_flux"] = np.inf, 0.0
@@ -285,7 +308,7 @@ def results_table(design: Table, results: list[dict[str, Any]], cfg: Config) -> 
     unknown = sorted({k for r in results for k in r} - set(schema))
     if unknown:
         raise KeyError(f"trial results carry columns outside the schema: {unknown}")
-    t = Table({c: design[c] for c in DESIGN_COLUMNS})
+    t = Table({c: design[c] for c in (*DESIGN_COLUMNS, *(c for c in ("sed_u",) if c in design.colnames))})
     for name, (dtype, fill) in schema.items():
         t[name] = np.array([r.get(name, fill) for r in results], dtype=dtype)
     return t
@@ -388,7 +411,7 @@ def run_inject(cfg: Config, noise_path: str | Path, kind: str, n: int, seed: int
     from abckron.io import write_table
     from abckron.rundir import next_version_dir, run_log, write_manifest, write_readme
 
-    inputs = {k: cfg.image_path(k) for k in IMAGE_KEYS + ("valid", "psf_native", "psf_matched")}
+    inputs = {k: cfg.image_path(k) for k in image_keys(cfg) + ("valid", "psf_native", "psf_matched")}
     missing = [str(p) for p in [*inputs.values(), Path(noise_path)] if not Path(p).is_file()]
     if missing:
         raise FileNotFoundError(f"inject: missing input files {missing}")
@@ -450,7 +473,8 @@ def run_inject(cfg: Config, noise_path: str | Path, kind: str, n: int, seed: int
 def design_for(kind: str, n: int, seed: int, valid: np.ndarray, cfg: Config) -> Table:
     """The design of a G or R set (`make_design`) or of a template set T (`make_template_design`)."""
     if kind != "T":
-        return make_design(kind, n, seed, valid, cfg.inject)
+        return make_design(kind, n, seed, valid, cfg.inject,
+                           sed_draw=is_multiband(cfg) and cfg.multiband.sed == "population")
     from abckron.inject.templates import TemplateLibrary, library_path, make_template_design
     lib = library_path(cfg)
     if lib is None:

@@ -154,6 +154,9 @@ def write_image(path: Path, data: np.ndarray, header: fits.Header, unit: str, no
 
 def prepare(cfg: Config) -> Path:
     """Write the prepared images of `[images]` from the band images of `[prepare]`; return the output directory."""
+    if cfg.detection.image != "linear":         # a multi-band detection image: built from the [multiband] bands
+        from abckron.multiband import prepare_multiband
+        return prepare_multiband(cfg)
     from astropy.wcs import WCS
     from photutils.psf_matching import make_wiener_kernel
 

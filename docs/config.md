@@ -104,6 +104,7 @@ SEP detection with the release's aperpy settings. Read by measure and inject.
 
 | key | default | meaning |
 |---|---|---|
+| `image` | `"linear"` | `"linear"`: the S/N image detect_sci / detect_err, filtered by SEP. `"chi_pos"`: detect_sci is the positive chi-mean of the `[multiband]` bands, each smoothed with the Gaussian of `filter_fwhm_pix` before they are combined; SEP runs without a filter, `thresh` is the threshold on that image, and there is no detect_err |
 | `thresh` | `1.2` | absolute threshold on the S/N image |
 | `minarea` | `3` | minimum isophotal area (pixels) |
 | `filter_fwhm_pix` | `3.5` | FWHM of the Gaussian filter kernel (pixels) |
@@ -263,6 +264,27 @@ on a common pixel grid (`src/abckron/prepare.py`; docs/inputs.md). Needs photuti
 | `star_isolation_pix` | `40.0` | PSF stars: no detection brighter than 5% of the star within this distance |
 | `min_stars` | `5` | fewer PSF stars is an error |
 | `match_regularization` | `1e-4` | regularization of the Wiener matching kernel (photutils `make_wiener_kernel`, Laplacian penalty) |
+
+### [multiband]
+
+The bands behind a multi-band detection image (`[detection] image = "chi_pos"`; `src/abckron/multiband.py`; needs
+onecat). The positive chi-mean is not linear in the data, so fluxes are measured on the Kron image, the flux stack of
+the same bands, and every injection adds its source to each band and rebuilds both images in its stamp. The bands
+are background-subtracted, PSF-matched to one PSF and on the pixel grid of the prepared images. `abckron prepare`
+writes the prepared images from them (valid pixels from `[prepare] valid_weight_fraction`, `valid_bin_pix` and
+`erode_pix`, applied to the Kron image's inverse variance). Read by prepare and inject; unused with
+`image = "linear"`.
+
+| key | default | meaning |
+|---|---|---|
+| `dir` | `""` | directory of the band images, relative to the config file |
+| `bands` | `[]` | band names (ACS and NIRCam names for the population mix, e.g. `f444w`) |
+| `sci` | `"{band}_sci.fits"` | science image of a band |
+| `wht` | `"{band}_wht.fits"` | inverse-variance weight of a band |
+| `psf` | `""` | the one PSF of the bands (file in `dir`, odd square); copied to psf_matched and psf_native |
+| `unit_njy` | `1.0` | unit of the band science images in nJy |
+| `kron_weights` | `[]` | weight t_b of each band in the Kron image, sum t_b sci_b / rms_b^2 / sum t_b^2 / rms_b^2; `[]`: 1 for every band redward of 1 micron, else 0 |
+| `sed` | `"population"` | SED of an injected source: `"population"` (a class of onecat's population mix, drawn at the source's magnitude; design column `sed_u`, output column `sed_class`) or `"flat"` (flat f_nu) |
 
 ### [lookup]
 

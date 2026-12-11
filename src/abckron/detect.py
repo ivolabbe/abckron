@@ -78,12 +78,13 @@ def detect(det: np.ndarray, cfg: DetectionConfig) -> tuple[np.ndarray, np.ndarra
     """
     stack, sub = int(min(cfg.pixstack, det.size)), int(cfg.sub_object_limit)
     image = native(det)
+    kernel = detection_kernel(cfg.filter_fwhm_pix) if cfg.image == "linear" else None     # chi_pos: smoothed already
     for attempt in range(OVERFLOW_RETRIES + 1):
         sep.set_extract_pixstack(stack)
         sep.set_sub_object_limit(sub)
         try:
             objs, seg = sep.extract(image, cfg.thresh, err=None, minarea=cfg.minarea,
-                                    filter_kernel=detection_kernel(cfg.filter_fwhm_pix), filter_type=FILTER_TYPE,
+                                    filter_kernel=kernel, filter_type=FILTER_TYPE,
                                     deblend_nthresh=cfg.deblend_nthresh, deblend_cont=cfg.deblend_cont,
                                     clean=cfg.clean, segmentation_map=True)
             return objs, np.ascontiguousarray(seg, dtype=np.int32)

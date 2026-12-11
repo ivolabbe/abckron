@@ -2,6 +2,14 @@
 
 ## Unreleased (branch onecat-injection)
 
+- Detection on a multi-band, non-linear image: `[detection] image = "chi_pos"` with the bands in `[multiband]`
+  (`abckron.multiband`; docs/inputs.md, "A multi-band detection image"). The positive chi-mean of the bands
+  (onecat `ChiMeanImage`) gives the detections, segments and shapes; fluxes and features are measured on the Kron
+  image, the flux stack of the same bands. `abckron prepare` builds both from the bands; an injection adds its
+  source to every band with an SED (onecat `PopulationMix`, or flat f_nu) and rebuilds both images in its stamp.
+  New columns with this option: `sed_u` (design), `sed_class`, `det_peak` (injections), `det_peak` (measured).
+  With `image = "linear"` (the default) nothing changes: the configuration hashes and the outputs are those of
+  0.6.1. Worked example on a mock field: `examples/chi_pos`.
 - Injection rendering and placement come from onecat (`onecat.inject`): `abckron.inject.render` re-exports
   `onecat.inject.render`, and `design.py` takes uniform positions, sky blocks and the train/test split from
   `onecat.inject.design`. Same draws as 0.6.1 (`tests/test_onecat_link.py`); new dependency `onecat`.
