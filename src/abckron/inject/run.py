@@ -54,7 +54,7 @@ from abckron.inject.design import make_design
 from abckron.inject.render import render_unit_pair
 from abckron.inputs import use_aper_index
 from abckron.measure import extra_aperture_items, is_absorbed_match, photometry, photometry_mask
-from abckron.multiband import Multiband, image_keys, is_multiband
+from abckron.multiband import Multiband, OnecatMultiband, image_keys, is_multiband, open_multiband
 from abckron.noise import NoiseModel, load_noise, local_depth_factor, noise_meta
 
 log = logging.getLogger(__name__)
@@ -115,7 +115,7 @@ class TrialContext:
     psf_native: np.ndarray
     psf_matched: np.ndarray
     templates: Any = None                    # TemplateRenderer when [inject.T] library is set (design T)
-    multi: Multiband | None = None           # bands of a multi-band detection image ([detection] image)
+    multi: Multiband | OnecatMultiband | None = None   # bands of a multi-band detection image ([detection] image)
 
     @classmethod
     def open(cls, cfg: Config, noise: NoiseModel) -> TrialContext:
@@ -132,7 +132,7 @@ class TrialContext:
         renderer = TemplateRenderer(TemplateLibrary.load(lib), psf_nat, psf_mat) if lib is not None else None
         if is_multiband(cfg) and lib is not None:
             raise ValueError("template injections (design T) are not implemented for a multi-band detection image")
-        return cls(cfg, noise, images, psf_nat, psf_mat, renderer, Multiband.open(cfg) if is_multiband(cfg) else None)
+        return cls(cfg, noise, images, psf_nat, psf_mat, renderer, open_multiband(cfg) if is_multiband(cfg) else None)
 
 
 _CTX: dict[str, TrialContext] = {}
@@ -234,7 +234,8 @@ def run_trial(row: Mapping[str, Any], ctx: TrialContext) -> dict[str, Any]:
         det_before = stamp_detection_image(opt, oerr)
         det = stamp_detection_image(opt + total * s_nat, oerr)
     else:
-        det_before, det = multi.detection_pair(scis, rmss, fluxes, s_mat)
+        shape = (str(row["kind"]), re_pix, float(row["n_sersic"]), float(row["q"]), float(row["pa"]), tx, ty)
+        det_before, det = multi.detection_pair(scis, rmss, fluxes, s_mat, source=shape)
 
     # detection and match (study common.measure_target)
     objs, seg = detect(det, cfg.detection)

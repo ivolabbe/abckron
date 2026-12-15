@@ -163,7 +163,7 @@ class PhotometryConfig:
             raise ValueError("ee_norm must be positive")
 
 
-DETECTION_IMAGES = ("linear", "chi_pos")
+DETECTION_IMAGES = ("linear", "chi_pos", "onecat")
 MULTIBAND_SEDS = ("population", "flat")
 
 
@@ -174,7 +174,10 @@ class DetectionConfig:
     image: "linear" (default): the noise-equalized image detect_sci / detect_err, filtered by SEP with a Gaussian of
     FWHM filter_fwhm_pix. "chi_pos": detect_sci is the positive chi-mean of the bands of `[multiband]`, each smoothed
     with that Gaussian before they are combined (onecat.ChiMeanImage); SEP runs without a filter and `thresh` is
-    the threshold on that image (abckron.multiband).
+    the threshold on that image (abckron.multiband). "onecat": detect_sci is onecat's detection image G (written with
+    its meta by onecat, e.g. through aperpy's method 'onecat') of the native bands of `[multiband]`; SEP runs on it
+    without a filter, `thresh` is onecat's catalog threshold on G, and an injection rebuilds G in its stamp from the
+    bands with the catalog's noise model (abckron.multiband.OnecatMultiband).
     """
 
     image: str = "linear"
@@ -568,29 +571,46 @@ class TDesignConfig:
 
 @dataclass(frozen=True)
 class MultibandConfig:
-    """The bands behind a multi-band detection image (`[detection] image = "chi_pos"`; abckron.multiband).
+    """The bands behind a multi-band detection image (`[detection] image = "chi_pos"` or "onecat"; abckron.multiband).
 
-    The bands share one PSF and the pixel grid of the prepared images. `abckron prepare` builds the detection image
-    and the Kron image from them; every injection adds its source to each band and rebuilds both in its stamp.
+    chi_pos: the bands share one PSF (psf) and the pixel grid of the prepared images; `abckron prepare` builds the
+    detection image and the Kron image from them; every injection adds its source to each band and rebuilds both in
+    its stamp. onecat: the bands are the native detection bands, each with its own PSF (psf with {band}) and overlap
+    region map (regions, the maps onecat's noise model was measured on); the Kron image is the flux stack of the
+    PSF-matched kron_bands (kron_sci, kron_wht, weights kron_weights or 1 each), as aperpy builds it. An injection
+    renders its source in every band with that band's PSF and rebuilds G in its stamp, and adds the source's
+    noiseless model, with the matched PSF, to the Kron image.
     """
 
     dir: str = ""                                       # directory of the band images (relative to the config)
     bands: tuple[str, ...] = ()
     sci: str = "{band}_sci.fits"                        # science image of a band, in dir
     wht: str = "{band}_wht.fits"                        # inverse-variance weight of a band, in dir
-    psf: str = ""                                       # the one PSF of the bands (file in dir; odd square)
+    psf: str = ""                                       # the one PSF of the bands (file in dir; odd square); onecat:
+                                                        # each band's PSF, a pattern with {band}
+    regions: str = ""                                   # onecat: overlap region map of a band (.npy, {band}), or ""
+    kron_bands: tuple[str, ...] = ()                    # onecat: the PSF-matched bands of the Kron image
+    kron_sci: str = ""                                  # onecat: science image of a Kron band ({band}, in dir)
+    kron_wht: str = ""                                  # onecat: inverse-variance weight of a Kron band
     unit_njy: float = 1.0                               # science unit of the bands in nJy
     kron_weights: tuple[float, ...] = ()                # weight of each band in the Kron image (flux stack); (): 1 for
-                                                        # every band redward of 1 micron, else 0
+                                                        # every band redward of 1 micron, else 0; onecat: one weight
+                                                        # per kron_bands entry, (): 1 each
     sed: str = "population"                             # SED of an injected source: "population" (drawn from
                                                         # onecat.PopulationMix by its magnitude) or "flat" (flat f_nu)
 
     def __post_init__(self) -> None:
         if self.sed not in MULTIBAND_SEDS or not self.unit_njy > 0:
             raise ValueError(f"multiband: sed must be one of {MULTIBAND_SEDS} and unit_njy positive")
-        if self.kron_weights and (len(self.kron_weights) != len(self.bands) or min(self.kron_weights) < 0
+        n_kron = len(self.kron_bands) if self.kron_bands else len(self.bands)
+        if self.kron_weights and (len(self.kron_weights) != n_kron or min(self.kron_weights) < 0
                                   or max(self.kron_weights) <= 0):
-            raise ValueError("multiband: kron_weights needs one non-negative weight per band, not all zero")
+            raise ValueError("multiband: kron_weights needs one non-negative weight per band of the Kron image "
+                             "(kron_bands if given), not all zero")
+        if self.kron_bands and not set(self.kron_bands) <= set(self.bands):
+            raise ValueError(f"multiband: kron_bands {sorted(set(self.kron_bands) - set(self.bands))} are not bands")
+        if self.kron_bands and not (self.kron_sci and self.kron_wht):
+            raise ValueError("multiband: kron_bands needs kron_sci and kron_wht")
         if len(set(self.bands)) != len(self.bands):
             raise ValueError("multiband: bands must be unique")
 

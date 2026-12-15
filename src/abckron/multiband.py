@@ -133,8 +133,9 @@ class Multiband:
         return (total * sed / unit if unit > 0 else None), k
 
     def detection_pair(self, scis: list[np.ndarray], rmss: list[np.ndarray], fluxes: np.ndarray,
-                       profile: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """The detection image of a stamp without and with the source (`profile`: unit-total image of the source)."""
+                       profile: np.ndarray, source: tuple | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """The detection image of a stamp without and with the source (`profile`: unit-total image of the source, the
+        same in every band; `source` is not used)."""
         from onecat import chi_mean, gaussian_kernel, smoothed_snr
 
         kernel = gaussian_kernel(self.chi.kernel_fwhm)
@@ -152,6 +153,139 @@ class Multiband:
 
         model = flux_stack([f * np.asarray(profile, float) for f in fluxes], rmss, self.weights)
         return np.nan_to_num(model.astype(np.float64), nan=0.0)
+
+
+def open_multiband(cfg: Config) -> Multiband | OnecatMultiband:
+    """The bands of the multi-band detection image of `[detection] image` (chi_pos or onecat)."""
+    return OnecatMultiband.open(cfg) if cfg.detection.image == "onecat" else Multiband.open(cfg)
+
+
+@dataclass
+class OnecatMultiband:
+    """onecat's detection image G of the native bands (`[detection] image = "onecat"`), shared by the trials of a
+    process: the same interface as Multiband, so that an injection is detected as the catalog was.
+
+    G (onecat.DetectionImage, the exact filter) is a maximum over templates of every band's matched-filter S/N and
+    so not linear in the data; each band's S/N is. An injection renders its source in every native band with that
+    band's PSF and rebuilds G in its stamp with the catalog's noise factors, sky, kernels, null table and threshold
+    (DetectionImage.build(..., like=det)): the result equals G of the full image with the source added, away from
+    the stamp edge by more than the kernel half-width. The Kron image is the flux stack of the PSF-matched Kron
+    bands with their raw weights (aperpy's noise-equal stack for weights 1), to which the source adds its noiseless
+    model with the matched PSF. Bad native pixels that onecat removed from the full bands are not removed in the
+    stamps (about 3 in 10^6 pixels on MINERVA-UDS).
+    """
+
+    bands: Any                       # onecat.Bands of the native detection bands (memory-mapped, with region maps)
+    det: Any                         # onecat.DetectionImage of the catalog (meta only; its images are not used)
+    kron: Any                        # onecat.Bands of the PSF-matched Kron bands (memory-mapped)
+    kron_idx: np.ndarray             # position of each Kron band among the detection bands
+    psfs: list[np.ndarray]           # native PSF of each detection band (unit sum)
+    weights: np.ndarray              # t_b of the Kron image, per Kron band
+    unit: float                      # band science unit in the Kron image's unit
+    slices: tuple[slice, slice]      # [images] section
+    mix: Any = None                  # onecat.PopulationMix, or None for flat f_nu
+    seds: np.ndarray | None = None   # (classes, detection bands) for unit flux in the mix's reference band
+
+    @classmethod
+    def open(cls, cfg: Config) -> OnecatMultiband:
+        """Memory-map the native and Kron bands and read G's meta (written by onecat next to G)."""
+        from onecat import Bands, PopulationMix
+        from onecat.io import read_detection
+
+        m = cfg.multiband
+        root = cfg.path(m.dir)
+        names = [b.lower() for b in m.bands]
+        det = read_detection(cfg.image_path("detect_sci"), images=False)     # meta only: G is not needed here
+        if det.bands != names:
+            raise ValueError(f"{cfg.image_path('detect_sci')} was built from the bands {det.bands}, [multiband] lists "
+                             f"{names}")
+        if det.filter != "exact" or det.kernels is None:
+            raise ValueError(f"{cfg.image_path('detect_sci')}: onecat's exact filter is needed, got {det.filter!r}")
+        if not np.isclose(det.thresh_sigma, cfg.detection.thresh):
+            raise ValueError(f"[detection] thresh {cfg.detection.thresh} differs from the catalog's threshold on G, "
+                             f"{det.thresh_sigma}")
+        if "{band}" not in m.psf or not m.kron_bands:
+            raise ValueError("[multiband] for onecat: psf with {band} (each band's PSF) and kron_bands are needed")
+        files = band_files(cfg)
+        kfiles = {b: (root / m.kron_sci.format(band=b), root / m.kron_wht.format(band=b)) for b in m.kron_bands}
+        missing = [str(p) for pair in (*files.values(), *kfiles.values()) for p in pair if not p.is_file()]
+        if missing:
+            raise FileNotFoundError(f"[multiband]: missing band images {missing}")
+        regions = None
+        if m.regions:
+            regions = {b: np.load(root / m.regions.format(band=b), mmap_mode="r") for b in m.bands}
+        psfs = []
+        for b in m.bands:
+            psf = np.asarray(fits.getdata(root / m.psf.format(band=b)), float)
+            if psf.ndim != 2 or psf.shape[0] != psf.shape[1] or psf.shape[0] % 2 == 0:
+                raise ValueError(f"[multiband] psf of {b}: an odd square image is needed, got {psf.shape}")
+            psfs.append(psf / psf.sum())
+        weights = np.asarray(m.kron_weights, float) if m.kron_weights else np.ones(len(m.kron_bands))
+        mix = seds = None
+        if m.sed == "population":
+            mix = PopulationMix.load()
+            seds = mix.seds(m.bands)
+        return cls(bands=Bands.from_fits(files, regions=regions), det=det, kron=Bands.from_fits(kfiles),
+                   kron_idx=np.array([list(m.bands).index(b) for b in m.kron_bands]), psfs=psfs, weights=weights,
+                   unit=m.unit_njy, slices=cfg.images.slices, mix=mix, seds=seds)
+
+    def window(self, sl: tuple[slice, slice]) -> tuple[tuple, list[np.ndarray]]:
+        """The native bands in a stamp `sl` of the prepared images ((science, weights, region maps), band units), and
+        the rms of every Kron band there (Kron image unit; inf without data)."""
+        r0, c0 = self.slices[0].start or 0, self.slices[1].start or 0
+        y0, y1, x0, x1 = r0 + sl[0].start, r0 + sl[0].stop, c0 + sl[1].start, c0 + sl[1].stop
+        scis, whts = self.bands.read_window(y0, y1, x0, x1)
+        regs = [self.bands.region_window(i, y0, y1, x0, x1) for i in range(len(self.bands.names))]
+        _, kwhts = self.kron.read_window(y0, y1, x0, x1)
+        rmss = [np.where(w > 0, 1.0 / np.sqrt(np.where(w > 0, w, 1.0)), np.inf).astype(np.float32) * np.float32(self.unit)
+                for w in kwhts]
+        return (scis, whts, regs), rmss
+
+    def band_fluxes(self, total: float, rmss: list[np.ndarray], iy: int, ix: int, sed_u: float,
+                    zeropoint: float) -> tuple[np.ndarray | None, int]:
+        """Total flux per detection band (Kron image unit) of a source with flux `total` in the Kron image at stamp
+        pixel (iy, ix); as Multiband.band_fluxes, with the Kron image the stack of the Kron bands."""
+        k = -1
+        sed = np.ones(len(self.psfs))
+        if self.mix is not None:
+            cdf = np.cumsum(self.mix.fractions(zeropoint - 2.5 * np.log10(total)))
+            k = int(min(np.searchsorted(cdf, sed_u, side="right"), len(cdf) - 1))
+            sed = self.seds[k]
+        r = np.array([rm[iy, ix] for rm in rmss], float)
+        ivar = np.where(np.isfinite(r), 1.0 / np.where(np.isfinite(r), r, 1.0) ** 2, 0.0)
+        unit = stack_flux(sed[self.kron_idx], ivar, self.weights)
+        return (total * sed / unit if unit > 0 else None), k
+
+    def kron_model(self, rmss: list[np.ndarray], fluxes: np.ndarray, profile: np.ndarray) -> np.ndarray:
+        """Noiseless model of the source in the Kron image of a stamp (float64; 0 without data)."""
+        from onecat import flux_stack
+
+        model = flux_stack([fluxes[k] * np.asarray(profile, float) for k in self.kron_idx], rmss, self.weights)
+        return np.nan_to_num(model.astype(np.float64), nan=0.0)
+
+    def detection_pair(self, native: tuple, rmss: list[np.ndarray], fluxes: np.ndarray, profile: np.ndarray,
+                       source: tuple | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """G of a stamp without and with the source; `source` = (kind, re_pix, n, q, theta, x, y) renders it in every
+        band with that band's PSF (`profile`, the matched model, is not used)."""
+        from onecat import Bands, DetectionImage
+        from onecat.inject import render_unit_bands
+
+        if source is None:
+            raise ValueError("onecat detection needs the source's shape to render it in every band")
+        scis, whts, regs = native
+        names = self.bands.names
+        shape = scis[0].shape
+        profiles = render_unit_bands(*source, shape, self.psfs)
+        reg = None if regs[0] is None else dict(zip(names, regs, strict=True))
+
+        def g(images: list[np.ndarray]) -> np.ndarray:
+            win = Bands.from_arrays(dict(zip(names, images, strict=True)), whts=dict(zip(names, whts, strict=True)),
+                                    regions=reg)
+            return DetectionImage.build(win, self.det.bank, like=self.det).g.astype(np.float64)
+
+        with_source = [(s + np.float32(f / self.unit) * p).astype(np.float32)
+                       for s, f, p in zip(scis, fluxes, profiles, strict=True)]
+        return g(scis), g(with_source)
 
 
 def read_detection_image(cfg: Config) -> np.ndarray:
