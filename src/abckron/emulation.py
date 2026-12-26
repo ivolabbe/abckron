@@ -82,7 +82,9 @@ def emulation_check(cfg: Config, measured: Table, band: str = "KRON", offset_pix
     diam = np.asarray(cfg.photometry.aperture_diameters_arcsec, float)
     idx = use_aper_index(np.asarray(m["tnpix"], float), cfg.photometry.aperture_diameters_arcsec,
                          cfg.field.pixel_scale_arcsec)
-    unit = cfg.catalog.flux_unit_njy
+    from abckron.images import catalog_to_kron
+
+    unit = catalog_to_kron(cfg)                    # catalog flux unit in the Kron image unit
     if "use_aper" in present:
         cidx = np.argmin(np.abs(diam[None, :] - np.asarray(cols[present["use_aper"]], float)[:, None]), axis=1)
         out["use_aper_agreement"] = float(np.mean(idx == cidx))

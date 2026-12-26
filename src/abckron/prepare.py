@@ -59,8 +59,12 @@ def band_paths(cfg: Config, band: str) -> tuple[Path, Path]:
 
 
 def read_band(cfg: Config, band: str) -> tuple[np.ndarray, np.ndarray, fits.Header]:
-    """Science (nJy) and weight (nJy^-2) of one band; invalid pixels set to 0."""
+    """Science (nJy) and weight (nJy^-2) of one band; invalid pixels set to 0. The science image's BUNIT, if it
+    has one, must agree with `[prepare] unit_njy`."""
+    from abckron.images import check_unit
+
     sp, wp = band_paths(cfg, band)
+    check_unit(sp, cfg.prepare.unit_njy, "[prepare] unit_njy")
     with fits.open(sp) as h:
         sci = np.asarray(h[0].data, np.float64) * cfg.prepare.unit_njy
         hdr = h[0].header

@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+import astropy.units as u
 import numpy as np
 from astropy.io import fits
 from astropy.wcs import WCS
@@ -21,6 +22,55 @@ from abckron.detect import native
 log = logging.getLogger(__name__)
 
 PIXEL_SCALE_RTOL = 1e-3       # tolerance of the config pixel scale against the WCS
+UNIT_RTOL = 1e-3              # tolerance of a configured unit against BUNIT
+AB_NJY = 31.4                 # AB zero point of 1 nJy
+
+
+def kron_unit_njy(cfg: Config) -> float:
+    """Unit of the Kron image in nJy, from `[field] zeropoint_ab` (1 for 31.4, 10 for 28.9): the unit of every flux
+    that abckron measures and writes."""
+    return float(10 ** (-0.4 * (cfg.field.zeropoint_ab - AB_NJY)))
+
+
+def kron_unit(cfg: Config) -> u.UnitBase:
+    """The Kron image unit as an astropy unit (nJy, 10 nJy, ...) for BUNIT and output columns."""
+    v = kron_unit_njy(cfg)
+    return u.nJy if np.isclose(v, 1.0, rtol=UNIT_RTOL) else u.Unit(f"{v:.6g} nJy")
+
+
+def catalog_to_kron(cfg: Config) -> float:
+    """The release catalog's flux unit (`[catalog] flux_unit_njy`) in the Kron image unit."""
+    return float(cfg.catalog.flux_unit_njy) / kron_unit_njy(cfg)
+
+
+def bunit_njy(path: str | Path) -> float | None:
+    """Unit of a FITS image in nJy from its BUNIT, or None if it has none.
+
+    Raises:
+        ValueError: BUNIT is not a flux density per pixel.
+    """
+    bunit = fits.getheader(Path(path)).get("BUNIT")
+    if bunit is None or not str(bunit).strip():
+        return None
+    try:
+        return float(u.Unit(bunit).to(u.nJy))
+    except (ValueError, u.UnitConversionError) as e:
+        raise ValueError(f"{path}: BUNIT {bunit!r} is not a flux density per pixel") from e
+
+
+def check_unit(path: str | Path, unit_njy: float, key: str) -> None:
+    """Compare the unit that the configuration gives an image (`key`, in nJy) with its BUNIT.
+
+    Raises:
+        ValueError: BUNIT differs by more than UNIT_RTOL (relative); an image without BUNIT is logged.
+    """
+    have = bunit_njy(path)
+    if have is None:
+        log.warning("%s has no BUNIT: its unit, %g nJy from %s, is not checked", path, unit_njy, key)
+        return
+    if not np.isclose(have, unit_njy, rtol=UNIT_RTOL, atol=0):
+        raise ValueError(f"{path}: BUNIT {fits.getheader(Path(path))['BUNIT']!r} is {have:g} nJy, but {key} gives "
+                         f"{unit_njy:g} nJy")
 
 
 def read_image(path: str | Path, dtype: type = np.float32, slices: tuple[slice, slice] | None = None) -> np.ndarray:
@@ -76,6 +126,8 @@ def load_images(cfg: Config, names: dict[str, type]) -> dict[str, np.ndarray]:
     if len(set(shapes.values())) > 1:
         raise ValueError(f"prepared images differ in shape: {shapes}")
     check_pixel_scale(cfg.image_path(next(iter(names))), cfg.field.pixel_scale_arcsec)
+    if "kron" in names:
+        check_unit(cfg.image_path("kron"), kron_unit_njy(cfg), "[field] zeropoint_ab")
     return out
 
 

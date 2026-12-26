@@ -28,6 +28,7 @@ from astropy.table import Table
 
 from abckron.config import Config, check_measurement_meta, config_from_dict
 from abckron.constants import CONSTANTS, N_ENV, default_c_grid
+from abckron.images import kron_unit
 from abckron.inputs import EBData, InputFlags, build_inputs
 from abckron.noise import NoiseModel, check_table_noise
 from abckron.psf import GrowthCurve
@@ -668,7 +669,7 @@ class EBModel:
         out["prior_n_eff"] = cov
         out["flag_prior_sparse"] = ~(cov >= self.config.flags.prior_sparse_n_eff)
         for k in ("total", "total_err", "u", "su"):
-            out[k].unit = "nJy"
+            out[k].unit = kron_unit(self.config)
         out["m_u"].unit = "mag"
         out.meta.update({"ABCKRON": _version(), "MODELSHA": self.sha256()[:16], "CFGSHA": self.config.sha256()[:16],
                          "METHOD": self.config.field.method_version, "FIELD": self.config.field.name})
@@ -694,7 +695,7 @@ class EBModel:
         out["flag_lookup_sparse"] = self.lookup.last_reach / self.lookup.reach_p99 > self.config.lookup.sparse_reach
         out["flag_depth"] = fl.flag_depth
         for k in ("total", "total_err", "u", "su"):
-            out[k].unit = "nJy"
+            out[k].unit = kron_unit(self.config)
         out.meta.update({"ABCKRON": _version(), "MODELSHA": self.sha256()[:16], "CFGSHA": self.config.sha256()[:16],
                          "METHOD": self.config.field.method_version, "FIELD": self.config.field.name})
         nbad = int(np.sum(~np.isfinite(out["total"])))

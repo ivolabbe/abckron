@@ -2,6 +2,15 @@
 
 ## Unreleased (branch onecat-injection)
 
+- Units (branch units-2026-12-26): `[multiband] unit_njy` is the bands' unit in nJy, as documented, and the Kron
+  image is in the unit of `[field] zeropoint_ab` in every mode (`abckron.images.kron_unit_njy`,
+  `abckron.multiband.band_to_kron`). Before, `image = "onecat"` read unit_njy as the band unit in the Kron image's
+  unit: with aperpy's Kron image in 10 nJy (zero point 28.9) and unit_njy = 10, every injection entered the bands 10
+  times too faint (G peak 320 instead of 3205 at magnitude 24 on the mock). The bands' and the Kron image's BUNIT
+  are checked against the configuration (a mismatch stops the run; a missing BUNIT is logged), also by
+  `abckron prepare`. `check-catalog` converts the catalog's fluxes to the Kron image unit, and the unit of
+  `total`, `total_err`, `u` and `su` is the Kron image unit (it was always labeled nJy). With zero point 31.4
+  (prepared images in nJy) nothing changes.
 - Detection on a multi-band, non-linear image: `[detection] image = "chi_pos"` with the bands in `[multiband]`
   (`abckron.multiband`; docs/inputs.md, "A multi-band detection image"). The positive chi-mean of the bands
   (onecat `ChiMeanImage`) gives the detections, segments and shapes; fluxes and features are measured on the Kron

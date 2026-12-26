@@ -82,7 +82,7 @@ class FieldConfig:
     name: str = "field"
     method_version: str = "v2.1"
     pixel_scale_arcsec: float = 0.04
-    zeropoint_ab: float = 31.4          # AB zero point of the image unit (31.4 for nJy)
+    zeropoint_ab: float = 31.4          # AB zero point of the Kron image unit (31.4 for nJy, 28.9 for 10 nJy)
 
     def __post_init__(self) -> None:
         if not self.pixel_scale_arcsec > 0:

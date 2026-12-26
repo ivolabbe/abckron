@@ -52,7 +52,7 @@ Field identity, pixel scale and flux zero point. Read by every command.
 | `name` | `"field"` | field name, stored in every product |
 | `method_version` | `"v2.1"` | label of the method version, stored in every product |
 | `pixel_scale_arcsec` | `0.04` | pixel scale (arcsec); checked against the WCS of the prepared images (rtol 1e-3) |
-| `zeropoint_ab` | `31.4` | AB zero point of the image unit (31.4 for nJy); m_u = zeropoint_ab - 2.5 lg max(u, 0.5 su) |
+| `zeropoint_ab` | `31.4` | AB zero point of the Kron image unit (31.4 for nJy, 28.9 for 10 nJy), the unit of every flux that abckron measures and writes (`total`, `total_err`, `u`, `su`); checked against the Kron image's BUNIT (rtol 1e-3); m_u = zeropoint_ab - 2.5 lg max(u, 0.5 su) |
 
 ### [images]
 
@@ -81,7 +81,7 @@ Release catalog: matching of the detections (`cat_id`), selection of the real so
 | `select` | `"use_phot == 1"` | selection, comparisons `column op number` joined by `and` (e.g. `use_phot == 1 and flag_star != 1`; `or` is not supported); checked when the config is loaded |
 | `xy_offset` | `"wcs"` | `"wcs"` (catalog RA, Dec to pixels) or `[x0, y0]`, the zero-based origin of the prepared cutout in the catalog's pixel frame |
 | `match_radius_pix` | `2.0` | nearest catalog position within this radius (pixels) |
-| `flux_unit_njy` | `10.0` | catalog flux unit in nJy (aperpy: 10); `abckron check-catalog` compares the measured fluxes with the catalog's times this |
+| `flux_unit_njy` | `10.0` | catalog flux unit in nJy (aperpy: 10); `abckron check-catalog` compares the measured fluxes with the catalog's, converted to the Kron image unit |
 
 ### [photometry]
 
@@ -252,7 +252,7 @@ on a common pixel grid (`src/abckron/prepare.py`; docs/inputs.md). Needs photuti
 | `input_dir` | `""` | directory of the band images, relative to the config file |
 | `input_pattern` | `"{band}_{kind}.fits"` | file names; `kind` is `sci` or `wht` |
 | `bands` | `[]` | bands to stack; the last one is the PSF-matching target and the band in which PSF stars are selected |
-| `unit_njy` | `10.0` | unit of the science images in nJy; weights are divided by its square |
+| `unit_njy` | `10.0` | unit of the science images in nJy, checked against each one's BUNIT; weights are divided by its square |
 | `background_mesh_pix` | `256` | SEP background mesh (3 x 3 filter) on pixels outside dilated sources; 0 disables the subtraction |
 | `valid_weight_fraction` | `0.2` | valid pixels: all bands have data and the binned median weight of the reference band is at least this fraction of its 99th percentile |
 | `valid_bin_pix` | `16` | bin size of that median |
@@ -282,7 +282,7 @@ writes the prepared images from them (valid pixels from `[prepare] valid_weight_
 | `sci` | `"{band}_sci.fits"` | science image of a band |
 | `wht` | `"{band}_wht.fits"` | inverse-variance weight of a band |
 | `psf` | `""` | the one PSF of the bands (file in `dir`, odd square); copied to psf_matched and psf_native |
-| `unit_njy` | `1.0` | unit of the band science images in nJy |
+| `unit_njy` | `1.0` | unit of the band science images (onecat: and of the Kron bands) in nJy, checked against each one's BUNIT; an injection converts it to the Kron image unit of `[field] zeropoint_ab` |
 | `kron_weights` | `[]` | weight t_b of each band in the Kron image, sum t_b sci_b / rms_b^2 / sum t_b^2 / rms_b^2; `[]`: 1 for every band redward of 1 micron, else 0 |
 | `sed` | `"population"` | SED of an injected source: `"population"` (a class of onecat's population mix, drawn at the source's magnitude; design column `sed_u`, output column `sed_class`) or `"flat"` (flat f_nu) |
 

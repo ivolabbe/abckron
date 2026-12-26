@@ -65,6 +65,21 @@ def kron_weights(cfg: Config) -> np.ndarray:
     return w
 
 
+def band_to_kron(cfg: Config) -> float:
+    """The bands' science unit (`[multiband] unit_njy`, nJy) in the Kron image unit (`[field] zeropoint_ab`)."""
+    from abckron.images import kron_unit_njy
+
+    return float(cfg.multiband.unit_njy) / kron_unit_njy(cfg)
+
+
+def check_band_units(cfg: Config, paths: list[Path]) -> None:
+    """Every band science image's BUNIT against `[multiband] unit_njy` (abckron.images.check_unit)."""
+    from abckron.images import check_unit
+
+    for p in paths:
+        check_unit(p, cfg.multiband.unit_njy, "[multiband] unit_njy")
+
+
 def stack_flux(fluxes: np.ndarray, ivar: np.ndarray, weights: np.ndarray) -> float:
     """Flux in the Kron image of band fluxes at one pixel: sum t f ivar / sum t^2 ivar (0 without data)."""
     den = float(np.sum(weights * weights * ivar))
@@ -99,11 +114,12 @@ class Multiband:
         if not np.isclose(chi.kernel_fwhm, cfg.detection.filter_fwhm_pix) or not chi.positive:
             raise ValueError(f"{cfg.image_path('detect_sci')}: positive {chi.positive}, kernel FWHM {chi.kernel_fwhm} px; "
                              f"[detection] asks for a positive chi-mean with filter_fwhm_pix {cfg.detection.filter_fwhm_pix}")
+        check_band_units(cfg, [sci for sci, _ in files.values()])
         mix = seds = None
         if cfg.multiband.sed == "population":
             mix = PopulationMix.load()
             seds = mix.seds(cfg.multiband.bands)
-        return cls(bands=Bands.from_fits(files), chi=chi, weights=kron_weights(cfg), unit=cfg.multiband.unit_njy,
+        return cls(bands=Bands.from_fits(files), chi=chi, weights=kron_weights(cfg), unit=band_to_kron(cfg),
                    slices=cfg.images.slices, mix=mix, seds=seds)
 
     def window(self, sl: tuple[slice, slice]) -> tuple[list[np.ndarray], list[np.ndarray]]:
@@ -211,6 +227,7 @@ class OnecatMultiband:
         missing = [str(p) for pair in (*files.values(), *kfiles.values()) for p in pair if not p.is_file()]
         if missing:
             raise FileNotFoundError(f"[multiband]: missing band images {missing}")
+        check_band_units(cfg, [sci for sci, _ in (*files.values(), *kfiles.values())])
         regions = None
         if m.regions:
             regions = {b: np.load(root / m.regions.format(band=b), mmap_mode="r") for b in m.bands}
@@ -227,7 +244,7 @@ class OnecatMultiband:
             seds = mix.seds(m.bands)
         return cls(bands=Bands.from_fits(files, regions=regions), det=det, kron=Bands.from_fits(kfiles),
                    kron_idx=np.array([list(m.bands).index(b) for b in m.kron_bands]), psfs=psfs, weights=weights,
-                   unit=m.unit_njy, slices=cfg.images.slices, mix=mix, seds=seds)
+                   unit=band_to_kron(cfg), slices=cfg.images.slices, mix=mix, seds=seds)
 
     def window(self, sl: tuple[slice, slice]) -> tuple[tuple, list[np.ndarray]]:
         """The native bands in a stamp `sl` of the prepared images ((science, weights, region maps), band units), and
@@ -328,6 +345,7 @@ def prepare_multiband(cfg: Config) -> Path:
     from onecat import Bands, ChiMeanImage, DetectConfig, total_image
 
     from abckron.detect import detect
+    from abckron.images import kron_unit
     from abckron.prepare import write_image
 
     m, im, d = cfg.multiband, cfg.images, cfg.detection
@@ -345,6 +363,7 @@ def prepare_multiband(cfg: Config) -> Path:
     missing = [str(p) for pair in files.values() for p in pair if not p.is_file()]
     if missing:
         raise FileNotFoundError(f"[multiband]: missing band images {missing}")
+    check_band_units(cfg, [sci for sci, _ in files.values()])
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     weights = kron_weights(cfg)
@@ -356,10 +375,11 @@ def prepare_multiband(cfg: Config) -> Path:
     chi.write(out / im.detect_sci, header=header)
     flux, err = total_image(bands, chi, weights)
     has = np.isfinite(flux) & np.isfinite(err)
-    kron = np.where(has, flux * m.unit_njy, 0.0).astype(np.float32)
-    kerr = np.where(has, err * m.unit_njy, 0.0).astype(np.float32)
-    write_image(out / im.kron, kron, header, "nJy", f"flux stack of {','.join(b for b, w in zip(m.bands, weights) if w > 0)}")
-    write_image(out / im.kron_err, kerr, header, "nJy", "1-sigma error of the Kron image")
+    unit, bunit = band_to_kron(cfg), kron_unit(cfg).to_string()        # Kron image in the unit of [field] zeropoint_ab
+    kron = np.where(has, flux * unit, 0.0).astype(np.float32)
+    kerr = np.where(has, err * unit, 0.0).astype(np.float32)
+    write_image(out / im.kron, kron, header, bunit, f"flux stack of {','.join(b for b, w in zip(m.bands, weights) if w > 0)}")
+    write_image(out / im.kron_err, kerr, header, bunit, "1-sigma error of the Kron image")
     ivar = np.where(has & (kerr > 0), 1.0 / np.where(kerr > 0, kerr, 1.0) ** 2, 0.0)
     valid = _valid_mask(ivar, has, cfg)
     write_image(out / im.valid, valid, header, "1", f"Kron image with data, binned inverse variance >= "
