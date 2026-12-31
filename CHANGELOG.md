@@ -2,6 +2,9 @@
 
 ## Unreleased (branch onecat-injection)
 
+- Design T (branch shared-clone): `orient`, `orient_offset`, `shrink`, `matching_kernel` and `shrunk_psf` come from
+  `onecat.inject.clone`, the one copy that the ABC deblender (abcdeblend) also uses. Output unchanged (identical on
+  test arrays). Needs onecat with that module (branch inject-clone until it is merged).
 - Units (branch units-2026-12-26): `[multiband] unit_njy` is the bands' unit in nJy, as documented, and the Kron
   image is in the unit of `[field] zeropoint_ab` in every mode (`abckron.images.kron_unit_njy`,
   `abckron.multiband.band_to_kron`). Before, `image = "onecat"` read unit_njy as the band unit in the Kron image's

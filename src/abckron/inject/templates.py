@@ -23,7 +23,8 @@ import numpy as np
 import sep
 from astropy.io import fits
 from astropy.table import Table
-from scipy.ndimage import binary_dilation, gaussian_filter, map_coordinates
+from onecat.inject.clone import matching_kernel, orient, orient_offset, shrink, shrunk_psf
+from scipy.ndimage import binary_dilation
 from scipy.signal import fftconvolve
 
 from abckron.config import Config, TDesignConfig
@@ -32,64 +33,16 @@ from abckron.detect import detect, native
 log = logging.getLogger(__name__)
 
 ARRAYS = ("nat", "kron", "offset", "half", "total", "dx", "dy", "r_kron", "snr", "field_id", "cat_index")
-MATCH_REG = 1e-4          # Tikhonov term of the PSF matching kernel, relative to max |FFT(shrunk PSF)|^2
 FWHM_TOL = 1.02           # a parent is usable when its shrunk PSF is at most this much broader than the target's
 
 
 # ------------------------------------------------------------------------------------------------
-# pixel operations
+# pixel operations (orient, shrink and the PSF matching are onecat.inject.clone's)
 # ------------------------------------------------------------------------------------------------
-def orient(img: np.ndarray, k: int) -> np.ndarray:
-    """Orientation k (0-7) of a square cutout: k % 4 quarter turns (numpy rot90), then a left-right flip if k >= 4."""
-    out = np.rot90(img, k % 4)
-    return np.ascontiguousarray(out[:, ::-1] if k >= 4 else out)
-
-
-def orient_offset(dx: np.ndarray, dy: np.ndarray, k: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Offset of a point from the cutout center after `orient` (x to the right, y down the rows)."""
-    dx, dy, k = np.asarray(dx, float), np.asarray(dy, float), np.asarray(k, int)
-    for _ in range(3):                       # rot90: (dx, dy) -> (dy, -dx), applied k % 4 times
-        turn = (k % 4) > _
-        dx, dy = np.where(turn, dy, dx), np.where(turn, -dx, dy)
-    return np.where(k >= 4, -dx, dx), dy
-
-
-def shrink(img: np.ndarray, s: float, cx: float, cy: float, shape: tuple[int, int], x: float, y: float
-           ) -> np.ndarray:
-    """Image shrunk by s (< 1) about (cx, cy) and placed with that point at (x, y) of an array of `shape`, at fixed
-    flux: Gaussian anti-alias of sigma sqrt(1/s^2 - 1) / 2 input pixels, bilinear resampling, sum restored."""
-    sm = gaussian_filter(img, np.sqrt(1 / s**2 - 1) / 2) if s < 1 else img
-    h = int(np.ceil(max(img.shape) * s / 2)) + 2
-    x0, y0 = int(round(x)) - h, int(round(y)) - h
-    ys, xs = np.mgrid[y0:y0 + 2 * h + 1, x0:x0 + 2 * h + 1]
-    vals = map_coordinates(sm, [cy + (ys - y) / s, cx + (xs - x) / s], order=1, mode="constant", cval=0.0)
-    out = np.zeros(shape)
-    oy, ox = slice(max(y0, 0), min(y0 + 2 * h + 1, shape[0])), slice(max(x0, 0), min(x0 + 2 * h + 1, shape[1]))
-    out[oy, ox] = vals[oy.start - y0:oy.stop - y0, ox.start - x0:ox.stop - x0]
-    tot = out.sum()
-    return out * (img.sum() / tot) if tot != 0 else out
-
-
 def fwhm_pix(psf: np.ndarray) -> float:
     """FWHM (pixels) from the area above half the peak."""
     p = np.asarray(psf, float)
     return float(2 * np.sqrt(np.sum(p > 0.5 * p.max()) / np.pi))
-
-
-def matching_kernel(source: np.ndarray, target: np.ndarray) -> np.ndarray:
-    """Kernel K with source * K = target (same shape, both centered and of unit sum); Tikhonov-regularized
-    Fourier division, K normalized to unit sum."""
-    src = np.fft.fft2(np.fft.ifftshift(source / source.sum()))
-    tgt = np.fft.fft2(np.fft.ifftshift(target / target.sum()))
-    p = np.abs(src) ** 2
-    k = np.real(np.fft.fftshift(np.fft.ifft2(tgt * np.conj(src) / (p + MATCH_REG * p.max()))))
-    return k / k.sum()
-
-
-def shrunk_psf(psf: np.ndarray, s: float) -> np.ndarray:
-    c = (psf.shape[0] - 1) / 2
-    out = shrink(psf, s, c, c, psf.shape, c, c)
-    return out / out.sum()
 
 
 # ------------------------------------------------------------------------------------------------
